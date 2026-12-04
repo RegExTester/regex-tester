@@ -9,9 +9,12 @@ const UNIX_LINES = 262144;
 const LITERAL = 524288;
 const UNICODE_CASE = 1048576;
 const CANONICAL_EQUIVALENCE = 2097152;
+const SWAP_GREED = 4194304;
+const CRLF = 8388608;
+const OCTAL = 16777216;
 
 // Must stay unallocated in the contract's flag registry (docs/design/api-contract.md §3).
-// The highest allocated bit is 2097152 (1 << 21), so 1 << 30 leaves plenty of headroom while
+// The highest allocated bit is 16777216 (1 << 24), so 1 << 30 leaves plenty of headroom while
 // staying inside int32.
 const UNKNOWN_BIT = 1 << 30;
 
@@ -148,5 +151,65 @@ describe('POST /api/regex — Java Pattern option bits', () => {
     assertRegexResultShape(body);
     expect(body.error).toBeNull();
     expect(body.matches).toHaveLength((await supports(CANONICAL_EQUIVALENCE)) ? 1 : 0);
+  });
+});
+
+// The three bits below are natively supported only by api-rust (Rust's `regex` crate). As above,
+// every engine must accept them without error, and only an engine that reports a bit as supported
+// is held to its behaviour: the same bitmask legitimately means different things elsewhere.
+describe('POST /api/regex — Rust regex option bits', () => {
+  it('accepts all three of the Rust-only bits without error', async () => {
+    const { status, body } = await postRegex({
+      pattern: 'abc',
+      text: 'abc',
+      options: SWAP_GREED | CRLF | OCTAL,
+    });
+
+    expect(status).toBe(200);
+    assertRegexResultShape(body);
+    expect(body.error).toBeNull();
+    expect(body.matches).toHaveLength(1);
+  });
+
+  it('makes quantifiers lazy when SwapGreed is supported, and is inert otherwise', async () => {
+    const { status, body } = await postRegex({ pattern: 'a+', text: 'aaa', options: SWAP_GREED });
+
+    expect(status).toBe(200);
+    assertRegexResultShape(body);
+    expect(body.error).toBeNull();
+    expect(body.matches[0].value).toBe((await supports(SWAP_GREED)) ? 'a' : 'aaa');
+  });
+
+  it('treats \\r\\n as a line terminator for $ when Crlf is supported', async () => {
+    // Without the bit Rust's $ only matches before \n, so `a$` cannot match `a\r\n`. Other engines
+    // differ by default (Java and JavaScript already match here, .NET and Python do not), so only
+    // an engine that reports Crlf as supported is held to it.
+    const { status, body } = await postRegex({
+      pattern: 'a$',
+      text: 'a\r\nb',
+      options: 2 | CRLF, // Multiline | Crlf
+    });
+
+    expect(status).toBe(200);
+    assertRegexResultShape(body);
+    expect(body.error).toBeNull();
+
+    if (await supports(CRLF)) {
+      expect(body.matches).toHaveLength(1);
+      expect(body.matches[0].index).toBe(0);
+    }
+  });
+
+  it('accepts octal escapes when Octal is supported', async () => {
+    const { status, body } = await postRegex({ pattern: '\\141', text: 'xa', options: OCTAL });
+
+    expect(status).toBe(200);
+    assertRegexResultShape(body);
+
+    if (await supports(OCTAL)) {
+      expect(body.error).toBeNull();
+      expect(body.matches).toHaveLength(1);
+      expect(body.matches[0].value).toBe('a');
+    }
   });
 });

@@ -80,6 +80,9 @@ namespace RegExTester.Api.DotNet.Models
             new CapabilityOption { Value = 524288, Name = "Literal", Flag = null, Supported = false, Description = "Match the pattern as a literal string (Java 'LITERAL'). Not supported by this engine \u2014 use Regex.Escape at the call site instead; the bit is ignored." },
             new CapabilityOption { Value = 1048576, Name = "UnicodeCase", Flag = null, Supported = false, Description = "Case-fold using Unicode rather than US-ASCII rules (Java 'UNICODE_CASE'). .NET already does this, so there is nothing to opt into; the bit is ignored." },
             new CapabilityOption { Value = 2097152, Name = "CanonicalEquivalence", Flag = null, Supported = false, Description = "Match characters with equal canonical decompositions (Java 'CANON_EQ'). Not supported by this engine; the bit is ignored." },
+            new CapabilityOption { Value = 4194304, Name = "SwapGreed", Flag = null, Supported = false, Description = "Swap the meaning of greedy and lazy quantifiers (Rust 'swap_greed', inline flag 'U'). Not supported by this engine; the bit is ignored." },
+            new CapabilityOption { Value = 8388608, Name = "Crlf", Flag = null, Supported = false, Description = "Treat '\\r\\n' as one line terminator for '^', '$' and '.' (Rust 'crlf', inline flag 'R'). Not supported by this engine; the bit is ignored." },
+            new CapabilityOption { Value = 16777216, Name = "Octal", Flag = null, Supported = false, Description = "Allow octal escapes such as '\\141' (Rust 'octal'). .NET always accepts them, so there is nothing to opt into; the bit is ignored." },
         };
     }
 }
