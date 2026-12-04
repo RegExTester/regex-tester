@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Callable by the five deploy workflows so a deployment can depend on a green suite for the exact
+  # Callable by the six deploy workflows so a deployment can depend on a green suite for the exact
   # commit being deployed. Deliberately a reusable workflow rather than `workflow_run` on the deploy
   # side: `workflow_run` cannot use `paths` filters, and it checks out the default-branch tip rather
   # than the commit that was tested unless head_sha is passed explicitly — which would let untested
@@ -28,6 +28,8 @@ jobs:
             port: 5200
           - engine: java
             port: 5300
+          - engine: rust
+            port: 5400
 
     steps:
       - uses: actions/checkout@v4
@@ -59,6 +61,17 @@ jobs:
           java-version: '21'
           cache: maven
 
+      # The runner image ships a stable Rust toolchain, so only the build cache needs setting up.
+      - name: Cache Rust build
+        if: matrix.engine == 'rust'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            api-rust/target
+          key: rust-${{ runner.os }}-${{ hashFiles('api-rust/Cargo.lock') }}
+
       - name: Start api-dotnet
         if: matrix.engine == 'dotnet'
         working-directory: api-dotnet
@@ -87,6 +100,13 @@ jobs:
         run: |
           mvn -B -ntp package -DskipTests
           PORT=5300 nohup java -jar target/app.jar > java.log 2>&1 &
+
+      - name: Start api-rust
+        if: matrix.engine == 'rust'
+        working-directory: api-rust
+        run: |
+          cargo build --release --locked
+          PORT=5400 nohup ./target/release/api-rust > rust.log 2>&1 &
 
       - name: Wait for backend to become ready
         run: |
