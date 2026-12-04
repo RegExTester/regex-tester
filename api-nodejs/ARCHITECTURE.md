@@ -7,7 +7,7 @@ backend specifically, see [docs/design/api-nodejs.md](../docs/design/api-nodejs.
 
 ## 1. Purpose and Tech Stack
 
-One of four interchangeable backends implementing the shared v1 API contract, using JavaScript's
+One of five interchangeable backends implementing the shared v1 API contract, using JavaScript's
 native `RegExp` as its regex engine.
 
 - **Runtime**: Node.js `>=22.0.0` (ES modules, per `package.json` `engines`)
@@ -74,8 +74,11 @@ that: `IgnoreCase`→`i`, `Multiline`→`m`, `Singleline`→`s`, `Unicode`→`u`
 itself, deleting unescaped whitespace and `#`-prefixed comments before the `RegExp` is constructed.
 `ShowCaptures` (32768) is masked out before `buildFlags()` runs. Every remaining contract bit
 (`ExplicitCapture`, `Compiled`, `RightToLeft`, `ECMAScript`, `CultureInvariant`, `NonBacktracking`,
-`Ascii`, `UnixLines`, `Literal`, `UnicodeCase`, `CanonicalEquivalence`) has no corresponding branch,
-so it's silently ignored.
+`Ascii`, `UnixLines`, `Literal`, `UnicodeCase`, `CanonicalEquivalence`, `SwapGreed`, `Crlf`,
+`Octal`) has no corresponding branch, so it's silently ignored. Of the three Rust-only bits, `Octal`
+is a genuine no-op — JavaScript already accepts legacy octal escapes such as `\141` outside `u`/`v`
+mode — `Crlf` is not equivalent (JS already treats `\r` as a line terminator but has no flag for
+Rust's exact `\r\n` handling), and `SwapGreed` has no equivalent at all.
 
 `GET /api/capabilities` reports `features.captures = "single"` — `String.matchAll`/`RegExp` only
 exposes the last capture per group.

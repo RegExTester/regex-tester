@@ -4,7 +4,7 @@
  * This is the single source of truth for every flag defined in the contract's option registry
  * (see `docs/design/api-contract.md` §3). It lists every flag known to the contract, not just the
  * ones this engine supports, so the frontend can render unsupported flags as disabled rather than
- * omit them. Values 1-131072, skipping the permanently reserved 128.
+ * omit them. Values 1-16777216, skipping the permanently reserved 128.
  */
 import os from 'node:os';
 
@@ -30,6 +30,9 @@ const OPTION_REGISTRY = [
   { value: 524288, name: 'Literal', flag: null, supported: false, description: "Matches the pattern as a literal string (Java 'LITERAL'). JavaScript has no flag that disables metacharacters; the bit is ignored." },
   { value: 1048576, name: 'UnicodeCase', flag: null, supported: false, description: "Case-folds using Unicode rather than US-ASCII rules (Java 'UNICODE_CASE'). The 'u' and 'v' flags already imply this; the bit is ignored." },
   { value: 2097152, name: 'CanonicalEquivalence', flag: null, supported: false, description: "Matches characters with equal canonical decompositions (Java 'CANON_EQ'). Not supported by this engine; the bit is ignored." },
+  { value: 4194304, name: 'SwapGreed', flag: null, supported: false, description: "Swaps the meaning of greedy and lazy quantifiers (Rust 'swap_greed', inline flag 'U'). Not supported by this engine; the bit is ignored." },
+  { value: 8388608, name: 'Crlf', flag: null, supported: false, description: "Treats '\\r\\n' as one line terminator for '^', '$' and '.' (Rust 'crlf', inline flag 'R'). JavaScript already treats '\\r' as a line terminator but offers no flag for this exact behaviour; the bit is ignored." },
+  { value: 16777216, name: 'Octal', flag: null, supported: false, description: "Allows octal escapes such as '\\141' (Rust 'octal'). JavaScript already accepts legacy octal escapes outside 'u'/'v' mode, so there is nothing to opt into; the bit is ignored." },
 ];
 
 export const ENGINE_KEY = 'NODEJS';

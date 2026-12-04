@@ -31,6 +31,9 @@ FLAG_UNIX_LINES = 262144
 FLAG_LITERAL = 524288
 FLAG_UNICODE_CASE = 1048576
 FLAG_CANONICAL_EQUIVALENCE = 2097152
+FLAG_SWAP_GREED = 4194304
+FLAG_CRLF = 8388608
+FLAG_OCTAL = 16777216
 
 # Bits this engine natively supports, mapped to their `re` flag.
 SUPPORTED_RE_FLAGS: dict[int, re.RegexFlag] = {
@@ -140,5 +143,17 @@ OPTION_REGISTRY: list[dict] = [
     {
         "value": FLAG_CANONICAL_EQUIVALENCE, "name": "CanonicalEquivalence", "flag": None, "supported": False,
         "description": "Matches characters with equal canonical decompositions (Java CANON_EQ). Not supported by this engine; the bit is ignored.",
+    },
+    {
+        "value": FLAG_SWAP_GREED, "name": "SwapGreed", "flag": None, "supported": False,
+        "description": "Swaps the meaning of greedy and lazy quantifiers (Rust swap_greed, inline flag U). Not supported by this engine; the bit is ignored.",
+    },
+    {
+        "value": FLAG_CRLF, "name": "Crlf", "flag": None, "supported": False,
+        "description": "Treats \\r\\n as one line terminator for ^, $ and . (Rust crlf, inline flag R). Not supported by this engine; the bit is ignored.",
+    },
+    {
+        "value": FLAG_OCTAL, "name": "Octal", "flag": None, "supported": False,
+        "description": "Allows octal escapes such as \\141 (Rust octal). Python already accepts them, so there is nothing to opt into; the bit is ignored.",
     },
 ]

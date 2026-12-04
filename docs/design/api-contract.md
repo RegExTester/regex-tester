@@ -3,8 +3,8 @@
 Narrative companion to the canonical machine-readable spec:
 [docs/open-api/regex-tester-api.v1.yaml](../open-api/regex-tester-api.v1.yaml).
 
-Every backend (`api-dotnet`, `api-nodejs`, `api-python`, and any future engine such as `api-rust`)
-MUST implement the paths and schemas in that document exactly, and MUST serve it (or an identical
+Every backend (`api-dotnet`, `api-nodejs`, `api-python`, `api-java`, `api-rust`, and any future
+engine) MUST implement the paths and schemas in that document exactly, and MUST serve it (or an identical
 copy) at `GET /openapi/v1.json` with an interactive explorer at `GET /scalar/v1`.
 
 ## 1. Purpose and versioning
@@ -148,34 +148,43 @@ silently by every engine (§4). **128 is permanently reserved** (historically th
 of .NET's `RegexOptions`) and MUST NOT be allocated to any future flag. New flags take the next free
 power of two after the highest allocated value.
 
-| Value | Name | .NET | Node.js | Python (`re`) | Java (`Pattern`) |
-|---|---|---|---|---|---|
-| 1 | IgnoreCase | `IgnoreCase` | `i` | `IGNORECASE` | `CASE_INSENSITIVE` |
-| 2 | Multiline | `Multiline` | `m` | `MULTILINE` | `MULTILINE` |
-| 4 | ExplicitCapture | `ExplicitCapture` | — | — | — |
-| 8 | Compiled | `Compiled` | — | — | — |
-| 16 | Singleline | `Singleline` | `s` | `DOTALL` | `DOTALL` |
-| 32 | IgnorePatternWhitespace | `IgnorePatternWhitespace` | strip comments | `VERBOSE` | `COMMENTS` |
-| 64 | RightToLeft | `RightToLeft` | — | — | — |
-| 128 | *reserved* | .NET internal Debug | — | — | — |
-| 256 | ECMAScript | `ECMAScript` | — | — | — |
-| 512 | CultureInvariant | `CultureInvariant` | — | — | — |
-| 1024 | NonBacktracking | `NonBacktracking` | — | — | — |
-| 2048 | HasIndices | — | `d` | — | — |
-| 4096 | Global | — | `g` | — | — |
-| 8192 | Unicode | — | `u` | — | `UNICODE_CHARACTER_CLASS` |
-| 16384 | UnicodeSets | — | `v` | — | — |
-| 32768 | ShowCaptures | custom, stripped | custom, stripped | custom, stripped | custom, stripped |
-| 65536 | Sticky | — | `y` | — | — |
-| 131072 | Ascii | — | — | `ASCII` | — |
-| 262144 | UnixLines | — | — | — | `UNIX_LINES` |
-| 524288 | Literal | — | — | — | `LITERAL` |
-| 1048576 | UnicodeCase | — | — | — | `UNICODE_CASE` |
-| 2097152 | CanonicalEquivalence | — | — | — | `CANON_EQ` |
+| Value | Name | .NET | Node.js | Python (`re`) | Java (`Pattern`) | Rust (`RegexBuilder`) |
+|---|---|---|---|---|---|---|
+| 1 | IgnoreCase | `IgnoreCase` | `i` | `IGNORECASE` | `CASE_INSENSITIVE` | `case_insensitive` (`i`) |
+| 2 | Multiline | `Multiline` | `m` | `MULTILINE` | `MULTILINE` | `multi_line` (`m`) |
+| 4 | ExplicitCapture | `ExplicitCapture` | — | — | — | — |
+| 8 | Compiled | `Compiled` | — | — | — | — |
+| 16 | Singleline | `Singleline` | `s` | `DOTALL` | `DOTALL` | `dot_matches_new_line` (`s`) |
+| 32 | IgnorePatternWhitespace | `IgnorePatternWhitespace` | strip comments | `VERBOSE` | `COMMENTS` | `ignore_whitespace` (`x`) |
+| 64 | RightToLeft | `RightToLeft` | — | — | — | — |
+| 128 | *reserved* | .NET internal Debug | — | — | — | — |
+| 256 | ECMAScript | `ECMAScript` | — | — | — | — |
+| 512 | CultureInvariant | `CultureInvariant` | — | — | — | — |
+| 1024 | NonBacktracking | `NonBacktracking` | — | — | — | — |
+| 2048 | HasIndices | — | `d` | — | — | — |
+| 4096 | Global | — | `g` | — | — | — |
+| 8192 | Unicode | — | `u` | — | `UNICODE_CHARACTER_CLASS` | — |
+| 16384 | UnicodeSets | — | `v` | — | — | — |
+| 32768 | ShowCaptures | custom, stripped | custom, stripped | custom, stripped | custom, stripped | custom, stripped |
+| 65536 | Sticky | — | `y` | — | — | — |
+| 131072 | Ascii | — | — | `ASCII` | — | `unicode(false)` (`-u`) |
+| 262144 | UnixLines | — | — | — | `UNIX_LINES` | — |
+| 524288 | Literal | — | — | — | `LITERAL` | — |
+| 1048576 | UnicodeCase | — | — | — | `UNICODE_CASE` | — |
+| 2097152 | CanonicalEquivalence | — | — | — | `CANON_EQ` | — |
+| 4194304 | SwapGreed | — | — | — | — | `swap_greed` (`U`) |
+| 8388608 | Crlf | — | — | — | — | `crlf` (`R`) |
+| 16777216 | Octal | — | — | — | — | `octal` |
 
 A `—` means the engine has no native equivalent for that flag; it is still listed in
 `/api/capabilities` with `supported: false` and a `null` `flag`, and setting the bit is a no-op
-rather than an error.
+rather than an error. On Rust the reported `flag` is the name of the `RegexBuilder` method the bit
+drives; the inline-flag letter is shown in parentheses for reference.
+
+The three highest bits (`SwapGreed`, `Crlf`, `Octal`) were added with `api-rust`, following the
+precedent of the four Java-only bits: they took the next free powers of two (`1 << 22` … `1 << 24`),
+no existing bit moved, and the change was additive, so `contractVersion` stayed `"1.0"`. Every
+allocated bit still fits in an `int32`. Why each is ignored on the other four engines is in §7.
 
 ## 4. Behavioural rules
 
@@ -270,10 +279,10 @@ limit were at or below that sum, the maximum *valid* payload would itself be rej
 before ever reaching field validation — which is exactly the bug this limit fixes, not reintroduces.
 8192 was chosen as a round number with generous headroom over the 2560-character worst case.
 
-## 6. Adding a new backend (e.g. Rust) — checklist
+## 6. Adding a new backend — checklist
 
-`api-java` was added by following exactly this list; it is kept generic so the next engine can be
-too.
+`api-java`, and after it `api-rust`, were added by following exactly this list; it is kept generic
+so the next engine can be too.
 
 1. Implement all three endpoints: `GET /`, `GET /api/capabilities`, `POST /api/regex`, matching
    the schemas in [regex-tester-api.v1.yaml](../open-api/regex-tester-api.v1.yaml) exactly.
@@ -305,19 +314,26 @@ too.
 Legitimate, permanent behavioural differences between engines — not drift to be fixed, but
 documented so clients don't assume identical output everywhere:
 
-| Behaviour | api-dotnet | api-nodejs | api-python | api-java |
-|---|---|---|---|---|
-| `features.captures` | `multi` — `System.Text.RegularExpressions` retains every capture of a repeated group via `Group.Captures` | `single` — the JS `RegExp`/`String.matchAll` API only exposes the last capture per group | `single` — Python's `re` module only exposes the last capture per group via `Match.groups()` | `single` — Java's `Matcher` only exposes the last capture per group |
-| `ExplicitCapture`, `Compiled`, `RightToLeft`, `ECMAScript`, `CultureInvariant`, `NonBacktracking` | native support | no native equivalent; bits are accepted and ignored | no native equivalent; bits are accepted and ignored | no native equivalent; bits are accepted and ignored |
-| `HasIndices`, `Global`, `UnicodeSets`, `Sticky` | no native equivalent; bits are accepted and ignored | native JS `RegExp` flags | no native equivalent; bits are accepted and ignored | no native equivalent; bits are accepted and ignored |
-| `Unicode` | no native equivalent; bit is accepted and ignored | native `u` flag | no-op — `str` patterns are already Unicode-aware | native `UNICODE_CHARACTER_CLASS` |
-| `Ascii` | no native equivalent; bit is accepted and ignored | no native equivalent; bit is accepted and ignored | native `re.ASCII` | no-op — Java is already ASCII-by-default, so `Unicode` is the meaningful bit instead |
-| `UnixLines` | no-op — `\n` is already the only line terminator for `^`/`$` | **not** equivalent — JS also treats `\r`, `\u2028` and `\u2029` as line terminators, but offers no flag to restrict that, so the bit is ignored and this engine stays divergent | no-op — `\n` is already the only line terminator | native `UNIX_LINES`; Java recognises `\r\n`, `\r`, `\u0085`, `\u2028` and `\u2029` by default and this bit turns them off |
-| `Literal` | no native equivalent; escape at the call site with `Regex.Escape` instead | no native equivalent; no JS flag disables metacharacters | no native equivalent; escape at the call site with `re.escape` instead | native `LITERAL` |
-| `UnicodeCase` | no-op — .NET already case-folds with Unicode semantics | no-op — `u`/`v` already imply Unicode case folding | no-op — `str` patterns already case-fold with Unicode semantics | native `UNICODE_CASE`. **Overlaps `Unicode`**: `UNICODE_CHARACTER_CLASS` implies `UNICODE_CASE`, so bit 8192 turns this on as a side effect. Bit 1048576 exists to request Unicode case folding *without* making `\w`, `\d`, `\s` and `\b` Unicode-aware |
-| `CanonicalEquivalence` | no native equivalent; bit is accepted and ignored | no native equivalent; bit is accepted and ignored | no native equivalent; bit is accepted and ignored | native `CANON_EQ` — matches characters whose full canonical decompositions are equal, e.g. pattern `\u00E5` matches text `a\u030A` |
-| Named group syntax | `(?<name>...)` native | `(?<name>...)` native | rewritten to `(?P<name>...)` before compiling | `(?<name>...)` native, but names are restricted to `[a-zA-Z][a-zA-Z0-9]*`, so e.g. `(?<my_group>x)` is a compile error here and valid elsewhere |
-| 15 s regex timeout enforcement | native `Regex` timeout | deadline checked between matches — cannot preempt one runaway match | deadline checked between matches — cannot preempt one runaway match | deadline checked inside a wrapping `CharSequence` — preempts mid-match |
+| Behaviour | api-dotnet | api-nodejs | api-python | api-java | api-rust |
+|---|---|---|---|---|---|
+| `features.captures` | `multi` — `System.Text.RegularExpressions` retains every capture of a repeated group via `Group.Captures` | `single` — the JS `RegExp`/`String.matchAll` API only exposes the last capture per group | `single` — Python's `re` module only exposes the last capture per group via `Match.groups()` | `single` — Java's `Matcher` only exposes the last capture per group | `single` — `regex::Captures` only keeps the last capture per group |
+| `ExplicitCapture`, `Compiled`, `RightToLeft`, `ECMAScript`, `CultureInvariant`, `NonBacktracking` | native support | no native equivalent; bits are accepted and ignored | no native equivalent; bits are accepted and ignored | no native equivalent; bits are accepted and ignored | no native equivalent; bits are accepted and ignored. `Compiled` and `NonBacktracking` describe what the crate always does anyway: it compiles every pattern to finite automata and never backtracks |
+| `HasIndices`, `Global`, `UnicodeSets`, `Sticky` | no native equivalent; bits are accepted and ignored | native JS `RegExp` flags | no native equivalent; bits are accepted and ignored | no native equivalent; bits are accepted and ignored | no native equivalent; bits are accepted and ignored |
+| `Unicode` | no native equivalent; bit is accepted and ignored | native `u` flag | no-op — `str` patterns are already Unicode-aware | native `UNICODE_CHARACTER_CLASS` | no-op — Unicode mode is already the crate's default, so `Ascii` is the meaningful bit instead |
+| `Ascii` | no native equivalent; bit is accepted and ignored | no native equivalent; bit is accepted and ignored | native `re.ASCII` | no-op — Java is already ASCII-by-default, so `Unicode` is the meaningful bit instead | native `unicode(false)`, i.e. `(?-u)`: `\w`, `\d`, `\s`, `\b` and case folding become ASCII-only. A pattern that could then match invalid UTF-8 (`.`, `[^a]`, `\xFF`) is rejected with `pattern can match invalid UTF-8`, exactly as `regex::Regex` rejects it; write `(?-u:\w)` or keep Unicode on instead |
+| `UnixLines` | no-op — `\n` is already the only line terminator for `^`/`$` | **not** equivalent — JS also treats `\r`, `\u2028` and `\u2029` as line terminators, but offers no flag to restrict that, so the bit is ignored and this engine stays divergent | no-op — `\n` is already the only line terminator | native `UNIX_LINES`; Java recognises `\r\n`, `\r`, `\u0085`, `\u2028` and `\u2029` by default and this bit turns them off | no-op — `\n` is already the only line terminator unless `Crlf` is set |
+| `Literal` | no native equivalent; escape at the call site with `Regex.Escape` instead | no native equivalent; no JS flag disables metacharacters | no native equivalent; escape at the call site with `re.escape` instead | native `LITERAL` | no native equivalent; escape at the call site with `regex::escape` instead |
+| `UnicodeCase` | no-op — .NET already case-folds with Unicode semantics | no-op — `u`/`v` already imply Unicode case folding | no-op — `str` patterns already case-fold with Unicode semantics | native `UNICODE_CASE`. **Overlaps `Unicode`**: `UNICODE_CHARACTER_CLASS` implies `UNICODE_CASE`, so bit 8192 turns this on as a side effect. Bit 1048576 exists to request Unicode case folding *without* making `\w`, `\d`, `\s` and `\b` Unicode-aware | no-op — the default Unicode mode already case-folds with Unicode rules |
+| `CanonicalEquivalence` | no native equivalent; bit is accepted and ignored | no native equivalent; bit is accepted and ignored | no native equivalent; bit is accepted and ignored | native `CANON_EQ` — matches characters whose full canonical decompositions are equal, e.g. pattern `\u00E5` matches text `a\u030A` | no native equivalent; bit is accepted and ignored |
+| `SwapGreed` | no native equivalent; bit is accepted and ignored | no native equivalent; bit is accepted and ignored | no native equivalent; bit is accepted and ignored | no native equivalent; bit is accepted and ignored | native `swap_greed` (inline `U`) — greedy and lazy quantifiers swap meaning, so `a+` matches `a` in `aaa` and `a+?` matches `aaa` |
+| `Crlf` | no native equivalent — `\n` is the only line terminator; bit is accepted and ignored | **not** equivalent — JS already treats `\r` as a line terminator, but has no flag for this exact behaviour, so the bit is ignored | no native equivalent — `\n` is the only line terminator; bit is accepted and ignored | no-op — Java already recognises `\r\n` as one line terminator unless `UnixLines` is set | native `crlf` (inline `R`) — with `Multiline`, `^` and `$` treat `\r`, `\n` and `\r\n` as line terminators and never match between `\r` and `\n`; `.` matches neither `\r` nor `\n` |
+| `Octal` | no-op — .NET always accepts octal escapes such as `\141` | no-op — JS accepts legacy octal escapes outside `u`/`v` mode | no-op — Python always accepts `\141` | no-op — Java always accepts octal, but only in its own `\0nnn` form: `\0141` matches `a`, `\141` does not | native `octal` — allows `\141`. Off by default because it turns `\1` into a character instead of the `backreferences are not supported` error |
+| Look-around and backreferences | supported | supported | supported | supported | **not supported** — the crate rejects them at compile time, so `(?=…)`, `(?<=…)` and `\1` come back as a normal `error` (`look-around, including look-ahead and look-behind, is not supported`; `backreferences are not supported`) with HTTP 200 |
+| Compile error text | one-line .NET exception message | one-line `SyntaxError` message | one-line `re.error` message | Java's multi-line `PatternSyntaxException` message | the crate's multi-line message, pointing at the offending span, e.g. `regex parse error:\n    ([\n     ^\nerror: unclosed character class`. A pattern whose compiled form exceeds the crate's 10 MiB size limit (e.g. `(\w{100}){50}`) is reported as `Compiled regex exceeds size limit of 10485760 bytes.` |
+| `index` / `length` unit | UTF-16 code units | UTF-16 code units | Unicode code points — a character outside the BMP (e.g. an emoji) counts as 1, not 2 | UTF-16 code units | UTF-16 code units, converted from the crate's UTF-8 byte offsets |
+| Replace template | native .NET substitutions: `$1a` is group 1 then `a`; a reference to a missing group (`$9`) or an unbraced name (`$name`) is emitted literally | native JS substitutions: `$1` and `$$` work, but `${name}` and `$name` are emitted literally (JS spells a named reference `$<name>`), as is a missing group | converted to `re.sub` syntax: `$1`, `${name}` and `$$` work, `$name` is literal, and a missing group (`$9`) is an `error` | converted to Java syntax: `$1`, `${name}` and `$$` work; a missing group (`$9`) or an unbraced name (`$name`) is an `error` | native crate syntax: `$1`, `${1}`, `$name`, `${name}` and `$$`. `$1a` names a group called `1a`, so write `${1}a`; a reference to a missing group expands to the empty string, never an error |
+| Named group syntax | `(?<name>...)` native | `(?<name>...)` native | rewritten to `(?P<name>...)` before compiling | `(?<name>...)` native, but names are restricted to `[a-zA-Z][a-zA-Z0-9]*`, so e.g. `(?<my_group>x)` is a compile error here and valid elsewhere | `(?<name>...)` and `(?P<name>...)` both native, no rewriting. Names may contain letters, digits, `_`, `.`, `[` and `]`, so `(?<my_group>x)` is valid |
+| 15 s regex timeout enforcement | native `Regex` timeout | deadline checked between matches — cannot preempt one runaway match | deadline checked between matches — cannot preempt one runaway match | deadline checked inside a wrapping `CharSequence` — preempts mid-match | deadline checked between matches. Nothing needs preempting: the crate guarantees linear-time search, so a single match cannot run away, and work abandoned by the 5 s request timeout always finishes on its own |
 
 Engines MUST still accept and silently ignore any bit they don't implement (§4) — this table only
 explains *why* the same bitmask can produce different (but each individually correct) results per
@@ -325,14 +341,17 @@ engine.
 
 ### Deliberately unallocated native options
 
-The registry is not an exhaustive union of every constant in four standard libraries; it describes
-what a client can meaningfully *ask for*. Two Python `re` flags are therefore left without a bit,
-and must not be allocated one later without revisiting this:
+The registry is not an exhaustive union of every constant in five standard libraries; it describes
+what a client can meaningfully *ask for*. Two Python `re` flags and four Rust `RegexBuilder`
+options are therefore left without a bit, and must not be allocated one later without revisiting
+this:
 
 | Native flag | Why it has no bit |
 |---|---|
 | `re.LOCALE` | Raises `ValueError: cannot use LOCALE flag with a str pattern`. This API only ever compiles `str` patterns, so no engine could ever report it `supported: true`. |
 | `re.DEBUG` | Writes the pattern's parse tree to the **server's** stdout. It cannot change the response, so a client could never observe it — and the reserved bit `128` already belongs to this concept. |
+| `RegexBuilder::size_limit`, `dfa_size_limit`, `nest_limit` | Numeric resource limits, not boolean behaviour switches, so a single bit cannot express them. api-rust uses the crate's defaults; a pattern that exceeds the compiled-size limit returns a normal `error`. |
+| `RegexBuilder::line_terminator(u8)` | Takes a byte value rather than a boolean. `Crlf` already covers the practical case of `\r\n` text. |
 
-Every other native option of .NET's `RegexOptions`, JavaScript's `RegExp` flags, Python's `re` and
-Java's `Pattern` has an allocated bit.
+Every other native option of .NET's `RegexOptions`, JavaScript's `RegExp` flags, Python's `re`,
+Java's `Pattern` and Rust's `RegexBuilder` has an allocated bit.

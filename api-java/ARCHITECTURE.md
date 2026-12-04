@@ -7,7 +7,7 @@ backend specifically, see [docs/design/api-java.md](../docs/design/api-java.md).
 
 ## 1. Purpose and Tech Stack
 
-One of four interchangeable backends implementing the shared v1 API contract, using only the JDK's
+One of five interchangeable backends implementing the shared v1 API contract, using only the JDK's
 built-in `java.util.regex` package (no third-party regex library) as its regex engine.
 
 - **Runtime**: Java 21 (LTS). Java 20 is the effective floor because of `Pattern.namedGroups()` (§4)
@@ -84,15 +84,20 @@ flowchart TD
 `UNICODE_CASE`), `UnixLines`→`UNIX_LINES`, `Literal`→`LITERAL`, `UnicodeCase`→`UNICODE_CASE` and
 `CanonicalEquivalence`→`CANON_EQ`. `toPatternFlags()` only iterates this map, so every other
 contract bit (`ExplicitCapture`, `Compiled`, `RightToLeft`, `ECMAScript`, `CultureInvariant`,
-`NonBacktracking`, `HasIndices`, `Global`, `UnicodeSets`, `Sticky`, `Ascii`) is silently ignored
-rather than rejected. `ShowCaptures` (32768) is tested separately and never reaches
+`NonBacktracking`, `HasIndices`, `Global`, `UnicodeSets`, `Sticky`, `Ascii`, `SwapGreed`, `Crlf`,
+`Octal`) is silently ignored rather than rejected. `ShowCaptures` (32768) is tested separately and never reaches
 `toPatternFlags()`.
 
 The map is built with `Map.of`, which accepts at most 10 key/value pairs and now holds 9. **Adding a
 tenth flag is fine; an eleventh requires switching to `Map.ofEntries`.**
 
-The last four bits are supported *only* here — no other backend offers a native equivalent, which
-makes this engine the sole reason they exist in the registry at all.
+The four bits `UnixLines` … `CanonicalEquivalence` (262144–2097152) are supported *only* here — no
+other backend offers a native equivalent, which makes this engine the sole reason they exist in the
+registry at all. The three bits above them (`SwapGreed`, `Crlf`, `Octal`) are the mirror image: they
+exist for api-rust, and two of them are no-ops here because Java already behaves that way. `Crlf` —
+Java already treats `\r\n` as one line terminator unless `UnixLines` is set. `Octal` — Java always
+accepts octal escapes, but only in its own `\0nnn` form, so `\0141` matches `a` while Rust's `\141`
+spelling does not. `SwapGreed` has no Java equivalent.
 
 Three engine-specific notes:
 
@@ -108,7 +113,7 @@ Three engine-specific notes:
 - **No pattern translation is needed.** Java spells named groups `(?<name>...)`, the same as .NET
   and JavaScript, so api-python's `(?P<name>...)` rewriting has no counterpart here. Java is
   stricter about the name itself, though: it accepts only `[a-zA-Z][a-zA-Z0-9]*`, so a pattern like
-  `(?<my_group>x)` compiles on the other three engines and is a syntax error on this one — surfaced
+  `(?<my_group>x)` compiles on the other four engines and is a syntax error on this one — surfaced
   as a normal `error` string, per contract.
 
 `RegexProcessor` recovers group names from `Pattern.namedGroups()` (added in Java 20), which returns
@@ -197,7 +202,7 @@ daemon executor and returns immediately; the executor task swallows every except
 fire-and-forget in both directions — it cannot delay the response, and a Cosmos outage can never
 surface anywhere visible to the client.
 
-The document has 12 fields, matching the other three backends exactly: `id` (`UUID.randomUUID()`),
+The document has 12 fields, matching the other four backends exactly: `id` (`UUID.randomUUID()`),
 `engineKey` (`ENGINE_KEY` from `CapabilitiesService` = `"JAVA"` — the same constant
 `GET /api/capabilities` uses), `timestamp` (UTC ISO-8601, via `Instant.now()`), `host`, `userAgent`,
 `pattern`, `text`, `replace`, `options`, `durationMs`, `matchCount`, `error`. The container is

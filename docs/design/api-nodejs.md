@@ -110,6 +110,9 @@ Swagger UI interactive API explorer.
 | 524288 | Literal | — | No-op (JS has no flag that disables metacharacters) |
 | 1048576 | UnicodeCase | — | No-op (`u`/`v` already imply Unicode case folding) |
 | 2097152 | CanonicalEquivalence | — | No-op |
+| 4194304 | SwapGreed | — | No-op (Rust-only; JS has no flag that swaps greedy and lazy quantifiers) |
+| 8388608 | Crlf | — | No-op — **not** equivalent: JS already treats `\r` as a line terminator but has no flag for Rust's exact `\r\n` handling |
+| 16777216 | Octal | — | No-op (JS already accepts legacy octal escapes such as `\141` outside `u`/`v` mode) |
 
 ## Request Timeout
 

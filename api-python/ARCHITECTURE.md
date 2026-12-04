@@ -7,7 +7,7 @@ backend specifically, see [docs/design/api-python.md](../docs/design/api-python.
 
 ## 1. Purpose and Tech Stack
 
-One of four interchangeable backends implementing the shared v1 API contract, using only the
+One of five interchangeable backends implementing the shared v1 API contract, using only the
 Python standard library `re` module (no third-party `regex` package) as its regex engine.
 
 - **Runtime**: Python 3.13 (`pyproject.toml` declares `requires-python = ">=3.11"`; CI/deploy
@@ -74,8 +74,10 @@ flowchart TD
 `IgnorePatternWhitespace`→`re.VERBOSE`, `Ascii`→`re.ASCII`. `to_re_flags()` only iterates this
 dict, so every other contract bit (`ExplicitCapture`, `Compiled`, `RightToLeft`, `ECMAScript`,
 `CultureInvariant`, `NonBacktracking`, `HasIndices`, `Global`, `Unicode`, `UnicodeSets`, `Sticky`,
-`UnixLines`, `Literal`, `UnicodeCase`, `CanonicalEquivalence`) is silently ignored rather than
-rejected. `ShowCaptures` (32768) is tested separately (`FLAG_SHOW_CAPTURES`) and never reaches
+`UnixLines`, `Literal`, `UnicodeCase`, `CanonicalEquivalence`, `SwapGreed`, `Crlf`, `Octal`) is
+silently ignored rather than rejected. Of the three Rust-only bits, `Octal` is a genuine no-op —
+`re` already accepts octal escapes such as `\141` — while `SwapGreed` and `Crlf` have no `re`
+equivalent. `ShowCaptures` (32768) is tested separately (`FLAG_SHOW_CAPTURES`) and never reaches
 `to_re_flags()`.
 
 `re.LOCALE` and `re.DEBUG` are the only native `re` flags with no bit in the contract registry, and

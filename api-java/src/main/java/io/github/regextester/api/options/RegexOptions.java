@@ -37,6 +37,9 @@ public final class RegexOptions {
     public static final int LITERAL = 524288;
     public static final int UNICODE_CASE = 1048576;
     public static final int CANONICAL_EQUIVALENCE = 2097152;
+    public static final int SWAP_GREED = 4194304;
+    public static final int CRLF = 8388608;
+    public static final int OCTAL = 16777216;
 
     /** Pre-selected bitmask the frontend defaults to for this engine (IgnoreCase | Multiline). */
     public static final int DEFAULT_OPTIONS = IGNORE_CASE | MULTILINE;
@@ -147,5 +150,16 @@ public final class RegexOptions {
                             + "Unicode case folding without Unicode-aware \\w, \\d, \\s and \\b."),
             new CapabilityOption(CANONICAL_EQUIVALENCE, "CanonicalEquivalence", "CANON_EQ", true,
                     "Two characters match when their full canonical decompositions are equal, so "
-                            + "the pattern \\u00E5 matches the text a\\u030A."));
+                            + "the pattern \\u00E5 matches the text a\\u030A."),
+            new CapabilityOption(SWAP_GREED, "SwapGreed", null, false,
+                    "Swaps the meaning of greedy and lazy quantifiers (Rust swap_greed, inline flag "
+                            + "U)." + UNSUPPORTED),
+            new CapabilityOption(CRLF, "Crlf", null, false,
+                    "Treats \\r\\n as one line terminator for ^, $ and . (Rust crlf, inline flag R). "
+                            + "Java already recognises \\r\\n unless UnixLines is set, so there is "
+                            + "nothing to opt into; the bit is ignored."),
+            new CapabilityOption(OCTAL, "Octal", null, false,
+                    "Allows octal escapes such as \\141 (Rust octal). Java always accepts octal "
+                            + "escapes in its own \\0nnn form, so there is nothing to opt into; the "
+                            + "bit is ignored."));
 }

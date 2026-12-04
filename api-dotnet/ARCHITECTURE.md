@@ -6,7 +6,7 @@ For a narrative walkthrough of this backend specifically, see [docs/design/api-d
 
 ## 1. Purpose and Tech Stack
 
-One of four interchangeable backends implementing the shared v1 API contract, using
+One of five interchangeable backends implementing the shared v1 API contract, using
 `System.Text.RegularExpressions` as its regex engine.
 
 - **Runtime**: .NET 10.0 / ASP.NET Core, `net10.0` target framework
@@ -78,10 +78,13 @@ casts the result directly to `System.Text.RegularExpressions.RegexOptions` — n
 translation is needed because `RegExTesterOptions` deliberately reuses `RegexOptions`' own
 underlying integer values. `ShowCaptures` (32768) is stripped from the mask before that cast (it
 is a custom, non-.NET flag). Every other contract bit (`HasIndices`, `Global`, `Unicode`,
-`UnicodeSets`, `Sticky`, `Ascii`, `UnixLines`, `Literal`, `UnicodeCase`, `CanonicalEquivalence`)
-is simply absent from the mask, so it's silently ignored rather than rejected.
+`UnicodeSets`, `Sticky`, `Ascii`, `UnixLines`, `Literal`, `UnicodeCase`, `CanonicalEquivalence`,
+`SwapGreed`, `Crlf`, `Octal`) is simply absent from the mask, so it's silently ignored rather than
+rejected. Of the three Rust-only bits, `Octal` is a genuine no-op — .NET always accepts octal
+escapes such as `\141` — while `SwapGreed` and `Crlf` have no .NET equivalent (`\n` is the only line
+terminator .NET recognises for `^`/`$`).
 
-`GET /api/capabilities` reports `features.captures = "multi"` — the only one of the four engines
+`GET /api/capabilities` reports `features.captures = "multi"` — the only one of the five engines
 to do so — because `System.Text.RegularExpressions.Group.Captures` retains every capture of a
 repeated group, not just the last one.
 

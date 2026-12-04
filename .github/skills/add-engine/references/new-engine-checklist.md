@@ -1,7 +1,7 @@
 # New engine checklist
 
 Work top to bottom. Every box must be **verified**, not assumed. `<engine>` is the lowercase engine
-name (e.g. `rust`), `<ENGINE>` the uppercase engine key (e.g. `RUST`).
+name (e.g. `go`), `<ENGINE>` the uppercase engine key (e.g. `GO`).
 
 ## Planning
 
@@ -12,7 +12,7 @@ name (e.g. `rust`), `<ENGINE>` the uppercase engine key (e.g. `RUST`).
 ## Project scaffold
 
 - [ ] `api-<engine>/` created, mirroring the existing separation of concerns
-- [ ] Listens on the next free port (**5400** if the current four are unchanged)
+- [ ] Listens on the next free port (**5500** if the current five are unchanged)
 - [ ] `ENGINE_KEY = "<ENGINE>"` declared **once** and reused by capabilities *and* telemetry
 - [ ] Dependencies pinned to explicit versions
 - [ ] A `.gitignore` entry exists for the language's build/venv output
@@ -76,7 +76,7 @@ name (e.g. `rust`), `<ENGINE>` the uppercase engine key (e.g. `RUST`).
 
 - [ ] Passes 100 % against the new engine's `BASE_URL`
 - [ ] The suite was **not** modified to accommodate the engine
-- [ ] All pre-existing backends still pass (5000, 5100, 5200, 5300)
+- [ ] All pre-existing backends still pass (5000, 5100, 5200, 5300, 5400)
 
 ## Frontend
 
