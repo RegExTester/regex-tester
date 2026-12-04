@@ -10,6 +10,7 @@ Source plans:
 - [docs/plan/2026-08-30-telemetry-startup-init.md](../plan/2026-08-30-telemetry-startup-init.md) — TASK-25 … TASK-27
 - [docs/plan/2026-08-30-cosmos-managed-identity.md](../plan/2026-08-30-cosmos-managed-identity.md) — TASK-28 … TASK-29
 - [docs/plan/2026-08-30-api-java-javalin.md](../plan/2026-08-30-api-java-javalin.md) — TASK-30 … TASK-31
+- [docs/plan/2026-12-04-add-rust-backend.md](../plan/2026-12-04-add-rust-backend.md) — TASK-32 … TASK-37
 
 | Task | Title | Depends on | Status |
 |---|---|---|---|
@@ -44,6 +45,12 @@ Source plans:
 | [TASK-29](TASK-29-provisioning-and-docs-managed-identity.md) | Azure provisioning and documentation for managed-identity telemetry | 28 | Done |
 | [TASK-30](TASK-30-api-java-javalin.md) | `api-java`: replace Spring Boot with Javalin | 28 | Done |
 | [TASK-31](TASK-31-docs-api-java-javalin.md) | Documentation: `api-java` on Javalin | 30 | Done |
+| [TASK-32](TASK-32-api-rust.md) | New backend: `api-rust` (axum + `regex`) | 02, 14, 28 | Done |
+| [TASK-33](TASK-33-contract-rust-regex-flags.md) | Contract and existing backends: three new bits for Rust's `RegexBuilder` | 32 | Done |
+| [TASK-34](TASK-34-frontend-rust-engine.md) | Frontend: register the Rust engine | 32 | Done |
+| [TASK-35](TASK-35-cicd-api-rust.md) | CI/CD: `api-rust` deploy + contract-test matrix | 32 | Done |
+| [TASK-36](TASK-36-docs-api-rust.md) | Documentation and OpenAPI snapshot for `api-rust` | 32, 33 | Done |
+| [TASK-37](TASK-37-fix-dotnet-openapi-pin.md) | Fix the `api-dotnet` `Microsoft.OpenApi` pin | — | Done |
 
 ## Execution order
 
@@ -79,6 +86,12 @@ graph LR
   T25[TASK-25<br/>contract: startup init rule] --> T26[TASK-26<br/>backends: startup init] --> T27[TASK-27<br/>docs + runbook]
   T26 --> T28[TASK-28<br/>backends: managed identity] --> T29[TASK-29<br/>provisioning + docs]
   T28 --> T30[TASK-30<br/>api-java: Javalin] --> T31[TASK-31<br/>docs: Javalin]
+  T28 --> T32[TASK-32<br/>api-rust]
+  T32 --> T33[TASK-33<br/>new bits: contract + backends]
+  T32 --> T34[TASK-34<br/>frontend: Rust]
+  T32 --> T35[TASK-35<br/>CI/CD: api-rust]
+  T33 --> T36[TASK-36<br/>docs: api-rust]
+  T37[TASK-37<br/>dotnet OpenApi pin] --> T33
 ```
 
 **Wave 1** — TASK-01 and TASK-02 (independent, parallel)
@@ -105,6 +118,9 @@ graph LR
 **Wave 22** — TASK-29
 **Wave 23** — TASK-30
 **Wave 24** — TASK-31
+**Wave 25** — TASK-32, TASK-37 (parallel; disjoint file sets)
+**Wave 26** — TASK-33, TASK-34, TASK-35 (parallel; disjoint file sets)
+**Wave 27** — TASK-36
 
 TASK-09 and TASK-10 both modify `ui-vuejs/src/components/RegexTester.vue`, so they must run in
 **different waves** even though their concerns are otherwise disjoint. TASK-12 documents the telemetry
@@ -161,6 +177,12 @@ Each task owns a disjoint set of paths so parallel execution cannot conflict.
 | TASK-29 | Azure resources, `DEPLOYMENT.md`, `ARCHITECTURE.md`, `api-*/ARCHITECTURE.md`, `CLAUDE.md`, `.github/skills/*/references/conventions.md`, `docs/tasks/README.md` |
 | TASK-30 | `api-java/pom.xml`, `api-java/src/**` (all Java sources and resources), `docs/open-api/api-java.v1.json` |
 | TASK-31 | `api-java/ARCHITECTURE.md`, `api-java/.gitignore`, `docs/design/api-java.md`, `docs/design/api-python.md`, `docs/open-api/README.md`, `ARCHITECTURE.md`, `README.md`, `CLAUDE.md`, `DEPLOYMENT.md`, `.github/skills/*/references/repo-map.md`, `docs/tasks/README.md` |
+| TASK-32 | `api-rust/**` (except `ARCHITECTURE.md`) |
+| TASK-33 | `api-dotnet/Models/RegExTesterOptions.cs`, `api-nodejs/src/services/capabilities.js`, `api-python/src/options.py`, `api-java/src/main/java/io/github/regextester/api/options/RegexOptions.java`, `tests/contract/src/specs/options.spec.js` |
+| TASK-34 | `ui-vuejs/src/config.rust.js`, `ui-vuejs/src/config.js`, `ui-vuejs/.env`, `ui-vuejs/.env.production` |
+| TASK-35 | `.github/workflows/deploy-api-rust.yml`, `.github/workflows/contract-tests.yml` |
+| TASK-36 | `api-rust/ARCHITECTURE.md`, `docs/design/*.md`, `docs/open-api/**`, `api-*/ARCHITECTURE.md`, `README.md`, `ARCHITECTURE.md`, `DEPLOYMENT.md`, `CLAUDE.md`, `tests/contract/README.md`, `tests/contract/package.json`, `tests/contract/src/client.js`, `.github/skills/**`, comments in the other `.github/workflows/deploy-*.yml` |
+| TASK-37 | `api-dotnet/RegExTester.Api.DotNet.csproj` |
 
 TASK-25 → TASK-26 → TASK-27 is strictly sequential: the contract rule first (or the engines drift),
 then the four implementations, then the prose that describes them. TASK-26 owns backend *source*;
@@ -175,3 +197,9 @@ wiring forward; doing it first would mean writing that code twice. TASK-30 owns 
 the generated snapshot, TASK-31 owns every document, so they run in different waves and touch
 disjoint paths. Neither changes the contract, `tests/contract/**` or any other backend \u2014 all 42
 conformance tests must pass unchanged, which is what makes the swap verifiable at all.
+
+TASK-32 adds the fifth engine and must come first: TASK-33 allocates bits that only api-rust
+supports, so a live engine is needed to assert them, and TASK-34/TASK-35 need its capabilities and
+build commands. TASK-37 is an unrelated repair of a floating NuGet reference that had broken
+`dotnet build` on `main`; it runs alongside TASK-32 because TASK-33 cannot be verified on api-dotnet
+without it. TASK-36 documents everything and regenerates the api-rust snapshot, so it runs last.
