@@ -592,6 +592,52 @@ If you outgrow this:
   container to serverless to "save money" — serverless is not covered by the free-tier allowance, so
   it would start charging for a workload that is currently free.
 
+## 11. Budget guard ($1/month)
+
+The subscription has a **$1/month** Cost Management budget, `regex-tester-1usd-monthly` (USD,
+actual cost, monthly grain, 2026-12 through 2036-11). Notifications:
+
+| Threshold | Action |
+|---|---|
+| 50 % | email `admin@leevox.com` |
+| 90 % | email `admin@leevox.com` |
+| 100 % | email + action group `regex-tester-budget-guard`, which emails and calls the Automation webhook `budget-stop-apps` |
+
+The webhook runs [`ops/budget-guard/Manage-RegexTesterApps.ps1`](ops/budget-guard/Manage-RegexTesterApps.ps1)
+as the runbook `Manage-RegexTesterApps` in the Automation account `regex-tester-guard` (West US 2;
+the first 500 job-minutes a month are free). The webhook is created with the fixed parameter
+`Stop=true`, so it **stops all five web apps**. Run without parameters, the same runbook **starts**
+them again. It authenticates with the Automation account's system-assigned identity, which holds
+only *Website Contributor* on the `regex-tester` resource group, and calls ARM REST directly (no Az
+modules).
+
+Caveats:
+
+- **Best effort, not a hard cap.** Cost data lags 8–24 h and budgets are evaluated a few times a
+  day, so spend can pass $1 before the apps stop. Stopping web apps also does not stop every cost
+  (for example Cosmos DB provisioned throughput beyond the free tier).
+- **Nothing restarts the apps automatically.** Once the month has reset (or the budget is raised),
+  start them with:
+
+  ```bash
+  az automation runbook start --automation-account-name regex-tester-guard \
+    --resource-group regex-tester --name Manage-RegexTesterApps
+  ```
+
+- A webhook URL is shown only once, at creation. To rotate it, create a new webhook (with
+  `parameters: {"Stop": "true"}`), point the action group's `stop-apps` webhook receiver at it, then
+  delete the old one. It expires 2036-12-01.
+
+To update the runbook after editing the script:
+
+```bash
+az automation runbook replace-content --automation-account-name regex-tester-guard \
+  --resource-group regex-tester --name Manage-RegexTesterApps \
+  --content @ops/budget-guard/Manage-RegexTesterApps.ps1
+az automation runbook publish --automation-account-name regex-tester-guard \
+  --resource-group regex-tester --name Manage-RegexTesterApps
+```
+
 ## See also
 
 - [README.md](README.md) — quick start

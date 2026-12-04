@@ -266,6 +266,7 @@ All five backends run in resource group `regex-tester`, region **West US 2**, ea
 - **api-java**: Azure App Service, Linux plan `regex-tester-linux-java` (`regex-tester-api-java.azurewebsites.net`)
 - **api-rust**: Azure App Service, Linux plan `regex-tester-linux-rust` (`regex-tester-api-rust.azurewebsites.net`). App Service has no Rust stack, so CI builds a static `x86_64-unknown-linux-musl` binary and runs it on a Linux `NODE|24-lts` app with a startup command — see [DEPLOYMENT.md](DEPLOYMENT.md)
 - **Frontend**: GitHub Pages (`https://regextester.github.io/`)
+- **Budget guard**: a $1/month subscription budget emails at 50 % / 90 % and at 100 % stops all five web apps via the Automation runbook `Manage-RegexTesterApps` ([ops/budget-guard/Manage-RegexTesterApps.ps1](ops/budget-guard/Manage-RegexTesterApps.ps1); default starts the apps, `-Stop` stops them) — see [DEPLOYMENT.md](DEPLOYMENT.md) §11
 - **Telemetry**: Azure Cosmos DB account `regex-tester-cosmos` (free tier, region West US 2; all five backends, optional — disabled when the endpoint setting is empty). Authenticated with Entra ID and a system-assigned managed identity; there is no account key or connection string anywhere. api-dotnet/api-python/api-java use `DefaultAzureCredential`; api-nodejs uses the managed identity endpoint + Cosmos REST API over `fetch` (no SDK in production — it was 95% of its installed files), and api-rust does the same over `reqwest`.
 
 ### Testing
