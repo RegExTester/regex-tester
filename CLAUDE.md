@@ -257,13 +257,16 @@ with `str` patterns at all, and the latter only writes to server stdout. So are 
 
 ### Deployment
 
-- **api-dotnet**: Azure App Service (`regex-tester-api-dotnet.azurewebsites.net`)
-- **api-nodejs**: Azure App Service (`regex-tester-api-nodejs.azurewebsites.net`)
-- **api-python**: Azure App Service (app `regex-tester-api-python`, host `regex-tester-api-python-c9apa4ekfta6hac6.centralus-01.azurewebsites.net`)
-- **api-java**: Azure App Service (app `regex-tester-api-java`, host `regex-tester-api-java-addef8dcgjbqa6bc.centralus-01.azurewebsites.net`)
-- **api-rust**: Azure App Service (app `regex-tester-api-rust`, not provisioned yet; `.env.production` uses the placeholder host `regex-tester-api-rust.azurewebsites.net`). App Service has no Rust stack, so CI builds a static `x86_64-unknown-linux-musl` binary and runs it on a Linux `NODE|22-lts` app with a startup command — see [DEPLOYMENT.md](DEPLOYMENT.md)
+All five backends run in resource group `regex-tester`, region **West US 2**, each on its own `F1`
+(Free) App Service plan so each gets its own daily CPU/memory quota:
+
+- **api-dotnet**: Azure App Service, Windows plan `regex-tester-windows-dotnet` (`regex-tester-api-dotnet.azurewebsites.net`)
+- **api-nodejs**: Azure App Service, Linux plan `regex-tester-linux-nodejs` (`regex-tester-api-nodejs.azurewebsites.net`)
+- **api-python**: Azure App Service, Linux plan `regex-tester-linux-python` (`regex-tester-api-python.azurewebsites.net`)
+- **api-java**: Azure App Service, Linux plan `regex-tester-linux-java` (`regex-tester-api-java.azurewebsites.net`)
+- **api-rust**: Azure App Service, Linux plan `regex-tester-linux-rust` (`regex-tester-api-rust.azurewebsites.net`). App Service has no Rust stack, so CI builds a static `x86_64-unknown-linux-musl` binary and runs it on a Linux `NODE|24-lts` app with a startup command — see [DEPLOYMENT.md](DEPLOYMENT.md)
 - **Frontend**: GitHub Pages (`https://regextester.github.io/`)
-- **Telemetry**: Azure Cosmos DB (all five backends, optional — disabled when the endpoint setting is empty). Authenticated with Entra ID and a system-assigned managed identity; there is no account key or connection string anywhere. api-dotnet/api-python/api-java use `DefaultAzureCredential`; api-nodejs uses the managed identity endpoint + Cosmos REST API over `fetch` (no SDK in production — it was 95% of its installed files), and api-rust does the same over `reqwest`.
+- **Telemetry**: Azure Cosmos DB account `regex-tester-cosmos` (free tier, region West US 2; all five backends, optional — disabled when the endpoint setting is empty). Authenticated with Entra ID and a system-assigned managed identity; there is no account key or connection string anywhere. api-dotnet/api-python/api-java use `DefaultAzureCredential`; api-nodejs uses the managed identity endpoint + Cosmos REST API over `fetch` (no SDK in production — it was 95% of its installed files), and api-rust does the same over `reqwest`.
 
 ### Testing
 

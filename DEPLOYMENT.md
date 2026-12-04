@@ -21,66 +21,76 @@ workflows already expect — reuse them exactly unless you also edit the workflo
 ## 2. Provisioning Azure resources
 
 ```bash
-# Resource group
-az group create --name regex-tester --location centralus
+# Resource group. (The real one was created in centralus; a resource group's own location is only
+# metadata, so it does not have to match the resources' region.)
+az group create --name regex-tester --location westus2
 
-# App Service plan (Linux, shared by all five backends)
-az appservice plan create \
-  --name regex-tester-plan \
-  --resource-group regex-tester \
-  --location centralus \
-  --is-linux \
-  --sku S1
+# App Service plans — one F1 (Free) plan per backend, so each backend gets its own daily CPU and
+# memory quota instead of sharing one. Note `--is-linux` defaults to true in current az versions;
+# pass `--is-linux false` for the Windows plan.
+for x in python java nodejs rust; do
+  az appservice plan create --name "regex-tester-linux-$x" --resource-group regex-tester \
+    --location westus2 --sku F1 --is-linux true
+done
+az appservice plan create --name regex-tester-windows-dotnet --resource-group regex-tester \
+  --location westus2 --sku F1 --is-linux false
 
 # Web apps — one per backend, correct runtime each
 az webapp create --name regex-tester-api-dotnet --resource-group regex-tester \
-  --plan regex-tester-plan --runtime "DOTNETCORE:10.0"
+  --plan regex-tester-windows-dotnet --runtime "dotnet:10" --https-only true
 
 az webapp create --name regex-tester-api-nodejs --resource-group regex-tester \
-  --plan regex-tester-plan --runtime "NODE:22-lts"
+  --plan regex-tester-linux-nodejs --runtime "NODE:24-lts" --https-only true
 
 az webapp create --name regex-tester-api-python --resource-group regex-tester \
-  --plan regex-tester-plan --runtime "PYTHON:3.13"
+  --plan regex-tester-linux-python --runtime "PYTHON:3.13" --https-only true
 
 az webapp create --name regex-tester-api-java --resource-group regex-tester \
-  --plan regex-tester-plan --runtime "JAVA:21-java21"
+  --plan regex-tester-linux-java --runtime "JAVA:21-java21" --https-only true
 
 # api-rust: App Service has no Rust stack, so the app is a static musl binary run by a startup
 # command on a Linux built-in stack. Any Linux stack works; Node is used because App Service
 # reliably injects PORT there.
 az webapp create --name regex-tester-api-rust --resource-group regex-tester \
-  --plan regex-tester-plan --runtime "NODE:22-lts"
+  --plan regex-tester-linux-rust --runtime "NODE:24-lts" --https-only true
 ```
 
-> **App name vs. default hostname.** These are no longer the same string. Azure now assigns each new
-> web app a **unique default hostname** of the form
-> `<app-name>-<random>.<region>-01.azurewebsites.net`, so `regex-tester-api-python` is reachable at
-> `regex-tester-api-python-c9apa4ekfta6hac6.centralus-01.azurewebsites.net` and
-> `regex-tester-api-java` at `regex-tester-api-java-addef8dcgjbqa6bc.centralus-01.azurewebsites.net`.
-> The two older apps (`-dotnet`, `-nodejs`) predate this and still use the short
-> `<app-name>.azurewebsites.net` form.
+> **Why West US 2, and why F1 quota matters.** `F1` costs nothing in every region, but each
+> subscription has a per-region quota of F1 instances (`Microsoft.Quota`, resource `F1`) plus a
+> non-adjustable *Total Regional VMs* cap. On this subscription Central US allows **one** F1 plan in
+> total — Linux and Windows combined — and an automated increase request was rejected
+> (`QuotaNotAvailableForResource`), while West US 2 allows 30. A deleted plan does not free its
+> quota slot quickly either: Central US still reported `Current Usage: 1` an hour after its Windows
+> plan was deleted. Check a region before choosing it:
 >
-> **`regex-tester-api-rust` is not provisioned yet.** Until it is, `ui-vuejs/.env.production`
-> carries the placeholder `VITE_API_RUST=https://regex-tester-api-rust.azurewebsites.net`. Azure
-> will almost certainly assign it a unique hostname like the python and java apps got, so once the
-> app exists, read its `defaultHostName` back (command below) and update `VITE_API_RUST` — otherwise
-> the deployed frontend shows the Rust engine as offline.
+> ```bash
+> az provider register --namespace Microsoft.Quota --wait
+> az rest --method get \
+>   --url "https://management.azure.com/subscriptions/<sub-id>/providers/Microsoft.Web/locations/westus2/providers/Microsoft.Quota/quotas/F1" \
+>   --uri-parameters api-version=2025-03-01 --query properties.limit.value
+> ```
+
+> **App name vs. default hostname.** Created with `az webapp create` and no `--domain-name-scope`,
+> every app gets the short global hostname `<app-name>.azurewebsites.net`, which is what
+> `ui-vuejs/.env.production` uses. (Apps created in the Portal default to a *unique* hostname of the
+> form `<app-name>-<random>.<region>-01.azurewebsites.net`; if you create them that way, read the
+> real value back and update `ui-vuejs/.env.production`.)
 >
-> The **app name** is what the deploy workflows use (`AZURE_WEBAPP_NAME`), and it is unchanged — do
-> not edit the workflows. The **hostname** is what the frontend calls, so it lives in
-> `ui-vuejs/.env.production`. The random suffix is assigned at creation time and will differ in your
-> subscription, so after creating the apps read the real values back and update
-> `ui-vuejs/.env.production` to match:
+> The **app name** is what the deploy workflows use (`AZURE_WEBAPP_NAME`) — do not edit the
+> workflows. The **hostname** is what the frontend calls. Check it with:
 >
 > ```bash
 > az webapp show --name regex-tester-api-python --resource-group regex-tester \
 >   --query defaultHostName --output tsv
 > ```
+>
+> App names are global. Deleting an app frees its name and its short hostname for reuse; that is how
+> the five apps kept their names when they moved from Central US to West US 2 on 2026-12-04.
 
 ```bash
 # Cosmos DB account (serverless-capable API for NoSQL)
 az cosmosdb create --name regex-tester-cosmos --resource-group regex-tester \
-  --locations regionName=centralus
+  --locations regionName=westus2 failoverPriority=0 isZoneRedundant=False --enable-free-tier true
 
 # Database and container — 400 RU/s, partition key /timestamp
 az cosmosdb sql database create --account-name regex-tester-cosmos \
@@ -90,6 +100,23 @@ az cosmosdb sql container create --account-name regex-tester-cosmos \
   --resource-group regex-tester --database-name regex-tester-db \
   --name telemetry --partition-key-path /timestamp --throughput 400
 ```
+
+> **Region move (2026-12-04).** The real account was created in Central US and moved to West US 2,
+> next to the web apps, without recreating it: add West US 2 as a second region, make it the write
+> region, then remove Central US. The endpoint, data, keys-free RBAC assignments and free-tier status
+> all carry over; only the ARM resource's own `location` metadata still says Central US. During the
+> move the 400 RU/s container is billed in two regions (800 RU/s), still inside the 1000 RU/s free
+> allowance.
+>
+> ```bash
+> az cosmosdb update --name regex-tester-cosmos --resource-group regex-tester \
+>   --locations regionName=centralus failoverPriority=0 isZoneRedundant=False \
+>   --locations regionName=westus2 failoverPriority=1 isZoneRedundant=False
+> az cosmosdb failover-priority-change --name regex-tester-cosmos --resource-group regex-tester \
+>   --failover-policies westus2=0 centralus=1
+> az cosmosdb update --name regex-tester-cosmos --resource-group regex-tester \
+>   --locations regionName=westus2 failoverPriority=0 isZoneRedundant=False
+> ```
 
 > **Partition key.** The telemetry container is partitioned on `/timestamp`, which is effectively
 > unique per document, so writes spread evenly across logical partitions. Cosmos cannot change a
@@ -377,8 +404,7 @@ before publishing:
 
 `ui-vuejs/.env.production` points the five engine base URLs at the live Azure hosts
 (`https://regex-tester-api-*.azurewebsites.net`); it's baked into the build at `npm run build-prod`
-time, so no runtime configuration is needed on Pages. `VITE_API_RUST` is still a placeholder until
-`regex-tester-api-rust` is provisioned (§2).
+time, so no runtime configuration is needed on Pages.
 
 To stand up the target Pages repo yourself: create `RegExTester/regextester.github.io` (or your own
 equivalent — update `external_repository` in the workflow if you rename it), then enable Pages on
@@ -443,13 +469,12 @@ with *Contract tests* as a required status check. The two are complements, not s
 # Each backend: capabilities should report the right engine and a runtime block
 curl -s https://regex-tester-api-dotnet.azurewebsites.net/api/capabilities | grep -o '"engineKey":"[A-Z]*"'
 curl -s https://regex-tester-api-nodejs.azurewebsites.net/api/capabilities | grep -o '"engineKey":"[A-Z]*"'
-curl -s https://regex-tester-api-python-c9apa4ekfta6hac6.centralus-01.azurewebsites.net/api/capabilities | grep -o '"engineKey":"[A-Z]*"'
-curl -s https://regex-tester-api-java-addef8dcgjbqa6bc.centralus-01.azurewebsites.net/api/capabilities | grep -o '"engineKey":"[A-Z]*"'
-# api-rust: substitute the real defaultHostName once the app is provisioned (§2)
+curl -s https://regex-tester-api-python.azurewebsites.net/api/capabilities | grep -o '"engineKey":"[A-Z]*"'
+curl -s https://regex-tester-api-java.azurewebsites.net/api/capabilities | grep -o '"engineKey":"[A-Z]*"'
 curl -s https://regex-tester-api-rust.azurewebsites.net/api/capabilities | grep -o '"engineKey":"[A-Z]*"'
 
 # Each backend: a simple match should come back populated
-curl -s -X POST https://regex-tester-api-python-c9apa4ekfta6hac6.centralus-01.azurewebsites.net/api/regex \
+curl -s -X POST https://regex-tester-api-python.azurewebsites.net/api/regex \
   -H "Content-Type: application/json" \
   -d '{"pattern":"a+","text":"aaa","options":0}'
 
@@ -483,7 +508,7 @@ and confirm each returns matches without a CORS error in the browser console.
   Node). Cold starts remain, but no single engine is now the outlier. (api-rust, a single native
   binary, postdates that measurement.) The options are:
 
-  - Move the plan to **`B1`**, the cheapest tier that supports Always On, and enable it. This
+  - Move the plans to **`B1`**, the cheapest tier that supports Always On, and enable it. This
     removes cold starts entirely and is the only complete fix.
   - Stay on F1 and keep the apps warm with an external scheduled ping (for example a
     `schedule:`-triggered GitHub Actions workflow hitting `/api/capabilities` every ~10 minutes).
@@ -547,13 +572,17 @@ and confirm each returns matches without a CORS error in the browser console.
 
 ## 10. Cost note
 
-Measured 2026-08-30 — **this deployment currently costs nothing**:
+Measured 2026-08-30, layout updated 2026-12-04 — **this deployment currently costs nothing**:
 
-- **App Service**: both plans (`regex-tester-free-plan` and `ASP-regextester-8d56`) are **`F1`
-  (Free)**. The trade-off is real: F1 has a daily CPU quota, throttles shared cores, and **cannot
-  enable Always On**, so every app cold-starts after ~20 minutes idle (§9).
+- **App Service**: five plans, one per backend, all **`F1` (Free)** in West US 2:
+  `regex-tester-linux-{python,java,nodejs,rust}` and `regex-tester-windows-dotnet`. F1 quotas (60 CPU
+  minutes/day, 3 CPU minutes per 5 minutes, 1 GB memory, 1 GB storage) are enforced **per plan**, so
+  one backend exhausting its quota no longer takes the others down with it. The trade-off is real:
+  F1 throttles shared cores and **cannot enable Always On**, so every app cold-starts after ~20
+  minutes idle (§9).
 - **Cosmos DB**: the account has free tier enabled, and the 400 RU/s container sits inside the
-  1000 RU/s free allowance with ~28.7 MB stored against a 25 GB allowance.
+  1000 RU/s free allowance with ~28.7 MB stored against a 25 GB allowance. It runs in the same region
+  as the apps, so telemetry writes incur no inter-region data transfer.
 
 If you outgrow this:
 

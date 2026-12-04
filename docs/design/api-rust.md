@@ -265,11 +265,11 @@ The full cross-engine matrix, including how each engine treats the Rust-only bit
 
 ## 13. Deployment
 
-- **Platform**: Azure App Service (Linux). App Service has no Rust stack, so the app runs as a
-  static `x86_64-unknown-linux-musl` executable on the `NODE|22-lts` stack — any Linux built-in
-  stack would do; Node is used because App Service reliably injects `PORT` there.
-- **App**: `regex-tester-api-rust` — **not provisioned yet**. `ui-vuejs/.env.production` uses the
-  placeholder `https://regex-tester-api-rust.azurewebsites.net` until the real hostname is known.
+- **Platform**: Azure App Service (Linux), plan `regex-tester-linux-rust` (`F1`, West US 2). App
+  Service has no Rust stack, so the app runs as a static `x86_64-unknown-linux-musl` executable on
+  the `NODE|24-lts` stack — any Linux built-in stack would do; Node is used because App Service
+  reliably injects `PORT` there.
+- **App**: `regex-tester-api-rust` — `https://regex-tester-api-rust.azurewebsites.net`.
 - **Port**: 5400 (dev). App Service injects `PORT`.
 - **Startup command**: `chmod +x /home/site/wwwroot/api-rust && /home/site/wwwroot/api-rust`, set by
   the deploy workflow — zip deploy drops the executable bit.

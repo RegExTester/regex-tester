@@ -147,8 +147,9 @@ Get-NetTCPConnection -State Listen -LocalPort 5000,5100,5200,5300,5400,4000 -Err
 ## Deployment
 
 Azure App Service: `regex-tester-api-dotnet` / `-nodejs` / `-python` / `-java` / `-rust`, resource group
-`regex-tester`, region `centralus`, plan SKU `S1`. `regex-tester-api-rust` is not provisioned yet; it
-runs a static `x86_64-unknown-linux-musl` binary on a Linux `NODE|22-lts` app via a startup command. Frontend on GitHub Pages via the external repo
+`regex-tester`, region `westus2`, one `F1` (Free) plan per app: `regex-tester-linux-{python|java|nodejs}`
+and `regex-tester-windows-dotnet`. `regex-tester-api-rust` runs a static `x86_64-unknown-linux-musl`
+binary on a Linux `NODE|24-lts` app via a startup command. Frontend on GitHub Pages via the external repo
 `RegExTester/regextester.github.io` (branch `master`). Remote is `RegExTester/regex-tester`.
 
 The only two CI secrets: `AZURE_CREDENTIALS` (all backend deploys) and `PAGES_DEPLOY_TOKEN`

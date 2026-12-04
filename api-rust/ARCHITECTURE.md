@@ -271,7 +271,7 @@ Traps that are easy to reintroduce when editing this project:
 - **Zip deploy drops the executable bit.** The startup command is
   `chmod +x /home/site/wwwroot/api-rust && /home/site/wwwroot/api-rust`, set by
   `deploy-api-rust.yml`. App Service has no Rust stack, so the static musl binary runs on a Linux
-  `NODE|22-lts` app (any Linux built-in stack works; Node reliably injects `PORT`). See
+  `NODE|24-lts` app (any Linux built-in stack works; Node reliably injects `PORT`). See
   [DEPLOYMENT.md](../DEPLOYMENT.md) §3.
 
 ## 10. Related documents
