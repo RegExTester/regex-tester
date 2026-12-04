@@ -1,7 +1,7 @@
 # RegEx Tester — cross-backend conformance suite
 
 A single, language-agnostic HTTP test suite that validates any RegEx Tester backend
-(`api-dotnet`, `api-nodejs`, `api-python`, `api-java`, or any future engine) against the canonical contract at
+(`api-dotnet`, `api-nodejs`, `api-python`, `api-java`, `api-rust`, or any future engine) against the canonical contract at
 [docs/open-api/regex-tester-api.v1.yaml](../../docs/open-api/regex-tester-api.v1.yaml) and the
 behavioural rules in [docs/design/api-contract.md](../../docs/design/api-contract.md).
 
@@ -38,6 +38,9 @@ cd api-python; pip install -r requirements.txt; python -m uvicorn src.main:app -
 
 # Java — http://localhost:5300
 cd api-java; mvn package -DskipTests; java -jar target/app.jar
+
+# Rust — http://localhost:5400
+cd api-rust; cargo run --release
 ```
 
 ## Running the suite
@@ -56,6 +59,7 @@ npm run test:dotnet   # http://localhost:5000
 npm run test:nodejs   # http://localhost:5100
 npm run test:python   # http://localhost:5200
 npm run test:java     # http://localhost:5300
+npm run test:rust     # http://localhost:5400
 ```
 
 The wrapper scripts call `node run.js <BASE_URL>`, which sets `BASE_URL` on the child process
@@ -71,6 +75,8 @@ Every `/api/regex` response assertion runs through a shared validator
 hand-written duplicate schema anywhere in the suite. If the contract changes, the suite picks up
 the new schema automatically.
 
+The suite has 46 tests in 10 spec files:
+
 | Spec | Covers |
 |---|---|
 | `redirect.spec.js` | `GET /` → 302 to the hosted frontend |
@@ -81,7 +87,7 @@ the new schema automatically.
 | `regex-replace.spec.js` | `replace` templating and omission |
 | `regex-errors.spec.js` | Invalid pattern → HTTP 200 with `error` populated |
 | `validation.spec.js` | Over-length fields → HTTP 400 `ProblemDetails` |
-| `options.spec.js` | Missing/zero/unknown/unsupported option bits |
+| `options.spec.js` | Missing/zero/unknown/unsupported option bits, plus the Java `Pattern` option bits and the Rust regex option bits (`SwapGreed`, `Crlf`, `Octal`): every engine must accept them without error, and only an engine reporting a bit as supported is held to its behaviour |
 | `cors.spec.js` | CORS preflight for allowed vs. disallowed origins |
 
 The only engine-conditional branch permitted anywhere in the suite is in

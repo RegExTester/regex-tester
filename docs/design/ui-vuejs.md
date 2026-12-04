@@ -2,7 +2,7 @@
 
 ## Overview
 
-Vue 3 Single Page Application providing a real-time regex testing interface with multi-engine support. Users can switch between .NET, Node.js, Python, and Java backends at runtime. On engine switch, the frontend fetches `GET /api/capabilities` from the newly selected engine and renders its option checkboxes dynamically. Features debounced input, match highlighting, group/capture display, and URL-based sharing.
+Vue 3 Single Page Application providing a real-time regex testing interface with multi-engine support. Users can switch between .NET, Node.js, Python, Java, and Rust backends at runtime. On engine switch, the frontend fetches `GET /api/capabilities` from the newly selected engine and renders its option checkboxes dynamically. Features debounced input, match highlighting, group/capture display, and URL-based sharing.
 
 ## Technology Stack
 
@@ -29,6 +29,7 @@ ui-vuejs/
 │   ├── config.nodejs.js            # Node.js engine: endpoints, bundled fallback option list
 │   ├── config.python.js            # Python engine: endpoints, bundled fallback option list
 │   ├── config.java.js              # Java engine: endpoints, bundled fallback option list
+│   ├── config.rust.js              # Rust engine: endpoints, bundled fallback option list
 │   ├── main.js                     # Vue app bootstrap
 │   └── styles.css                  # Global styles
 ├── .env                            # Dev environment variables
@@ -47,7 +48,7 @@ ui-vuejs/
 Single-file component using `<script setup>` (Composition API).
 
 **State (refs)**:
-- `selectedEngine` — `'DOTNET'`, `'NODEJS'`, `'PYTHON'`, or `'JAVA'`
+- `selectedEngine` — `'DOTNET'`, `'NODEJS'`, `'PYTHON'`, `'JAVA'`, or `'RUST'`
 - `engine` — engine framework string from `/api/capabilities`'s `runtime.framework` (or `'offline'`)
 - `pattern`, `text`, `replace` — form inputs
 - `result` — API response object
@@ -82,6 +83,7 @@ ENGINES: {
   NODEJS: { Name: 'Node.js', Key: 'NODEJS', Index: 1, ... },
   PYTHON: { Name: 'Python',  Key: 'PYTHON', Index: 2, ... },
   JAVA:   { Name: 'Java',    Key: 'JAVA',   Index: 3, ... },
+  RUST:   { Name: 'Rust',    Key: 'RUST',   Index: 4, ... },
 }
 ```
 
@@ -145,7 +147,7 @@ measured and rejected.
 /:pattern/:text/:options/:engine → RegexTester
 ```
 
-`:engine` is the engine's numeric `Index` (0 = .NET, 1 = Node.js, 2 = Python, 3 = Java).
+`:engine` is the engine's numeric `Index` (0 = .NET, 1 = Node.js, 2 = Python, 3 = Java, 4 = Rust).
 
 Uses `createWebHistory('/')` (HTML5 History API). Parameters are Base64Url-encoded.
 
@@ -168,6 +170,7 @@ fetch(apiConfig().REGEX, {
 | `VITE_API_NODEJS` | `http://localhost:5100` | `https://regex-tester-api-nodejs.azurewebsites.net` |
 | `VITE_API_PYTHON` | `http://localhost:5200` | `https://regex-tester-api-python-c9apa4ekfta6hac6.centralus-01.azurewebsites.net` |
 | `VITE_API_JAVA` | `http://localhost:5300` | `https://regex-tester-api-java-addef8dcgjbqa6bc.centralus-01.azurewebsites.net` |
+| `VITE_API_RUST` | `http://localhost:5400` | `https://regex-tester-api-rust.azurewebsites.net` — a placeholder until the app is provisioned; update it to the real `defaultHostName` (see DEPLOYMENT.md §2) |
 
 ## UI Layout (Bootstrap Grid)
 

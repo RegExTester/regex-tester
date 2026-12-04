@@ -31,7 +31,7 @@ api-python/
 │   ├── services/
 │   │   ├── regex_processor.py      # Core `re`-based matching/replace engine, 15s deadline
 │   │   ├── capabilities.py         # Builds the GET /api/capabilities response body
-│   │   └── telemetry_service.py    # Cosmos DB telemetry, standardized across all four backends (see §12)
+│   │   └── telemetry_service.py    # Cosmos DB telemetry, standardized across all five backends (see §12)
 │   └── middleware/
 │       ├── max_body_size.py        # Enforces maxRequestBodyBytes (8192) -> HTTP 413
 │       └── request_timeout.py      # 5s HTTP timeout -> HTTP 200 with error body
@@ -137,6 +137,9 @@ interactive docs UI at `docs_url="/scalar/v1"` (both configured in `main.py`).
 | 524288 | Literal | — | No-op (use `re.escape` at the call site instead) |
 | 1048576 | UnicodeCase | — | No-op (`str` patterns already case-fold with Unicode semantics) |
 | 2097152 | CanonicalEquivalence | — | No-op |
+| 4194304 | SwapGreed | — | No-op (Rust-only; `re` has no flag that swaps greedy and lazy quantifiers) |
+| 8388608 | Crlf | — | No-op (`re` only ever treats `\n` as a line terminator) |
+| 16777216 | Octal | — | No-op (`re` already accepts octal escapes such as `\141`) |
 
 `re.LOCALE` and `re.DEBUG` deliberately have **no** bit in the registry: the former cannot be used
 with `str` patterns at all, and the latter writes only to the server's stdout so a client could
@@ -200,16 +203,17 @@ FastAPI auto-generates the OpenAPI document from the Pydantic models and route d
 
 ## 12. Key Differences from the other backends
 
-| Aspect | api-dotnet | api-nodejs | api-python | api-java |
-|---|---|---|---|---|
-| Runtime | .NET 10.0 | Node.js 22+ | Python >= 3.11 | Java 21 |
-| Port | 5000/5001 | 5100 | 5200 | 5300 |
-| Regex engine | `System.Text.RegularExpressions` | JavaScript `RegExp` | stdlib `re` | `java.util.regex` |
-| `features.captures` | `"multi"` — `Group.Captures` retains every capture of a repeated group | `"single"` — only the last capture per group is exposed | `"single"` — `Match.groups()` only exposes the last capture per group, so `ShowCaptures` yields a single-element `captures` array | `"single"` — `Matcher` only exposes the last capture per group |
-| Telemetry | Azure Cosmos DB | Azure Cosmos DB | Azure Cosmos DB — standardized 12-field document, same `/timestamp` partition key, fire-and-forget via FastAPI `BackgroundTasks` (see `telemetry_service.py`) | Azure Cosmos DB — same document, fire-and-forget on a single daemon thread |
-| OpenAPI generation | Built-in ASP.NET OpenApi | Custom JSDoc parser | Built-in FastAPI/Pydantic generation | javalin-openapi |
-| Named group syntax | `(?<name>...)` native | `(?<name>...)` native | Translated from `(?<name>...)` to `(?P<name>...)` before compiling | `(?<name>...)` native, but names restricted to `[a-zA-Z][a-zA-Z0-9]*` |
-| Unicode vs Ascii | neither bit supported | `Unicode` (`u` flag) | `Ascii` (`re.ASCII`) — Unicode is the default | `Unicode` (`UNICODE_CHARACTER_CLASS`) — ASCII is the default |
+| Aspect | api-dotnet | api-nodejs | api-python | api-java | api-rust |
+|---|---|---|---|---|---|
+| Runtime | .NET 10.0 | Node.js 22+ | Python >= 3.11 | Java 21 | Rust (edition 2024, MSRV 1.89) |
+| Port | 5000/5001 | 5100 | 5200 | 5300 | 5400 |
+| Regex engine | `System.Text.RegularExpressions` | JavaScript `RegExp` | stdlib `re` | `java.util.regex` | `regex` crate |
+| `features.captures` | `"multi"` — `Group.Captures` retains every capture of a repeated group | `"single"` — only the last capture per group is exposed | `"single"` — `Match.groups()` only exposes the last capture per group, so `ShowCaptures` yields a single-element `captures` array | `"single"` — `Matcher` only exposes the last capture per group | `"single"` — `regex::Captures` only keeps the last capture per group |
+| Telemetry | Azure Cosmos DB | Azure Cosmos DB | Azure Cosmos DB — standardized 12-field document, same `/timestamp` partition key, fire-and-forget via FastAPI `BackgroundTasks` (see `telemetry_service.py`) | Azure Cosmos DB — same document, fire-and-forget on a single daemon thread | Azure Cosmos DB — same document, fire-and-forget on a spawned tokio task |
+| OpenAPI generation | Built-in ASP.NET OpenApi | Custom JSDoc parser | Built-in FastAPI/Pydantic generation | javalin-openapi | None — serves the canonical document, embedded at build time |
+| Named group syntax | `(?<name>...)` native | `(?<name>...)` native | Translated from `(?<name>...)` to `(?P<name>...)` before compiling | `(?<name>...)` native, but names restricted to `[a-zA-Z][a-zA-Z0-9]*` | `(?<name>...)` and `(?P<name>...)` both native |
+| Unicode vs Ascii | neither bit supported | `Unicode` (`u` flag) | `Ascii` (`re.ASCII`) — Unicode is the default | `Unicode` (`UNICODE_CHARACTER_CLASS`) — ASCII is the default | `Ascii` (`unicode(false)`) — Unicode is the default |
+| `index`/`length` unit | UTF-16 code units | UTF-16 code units | Unicode code points | UTF-16 code units | UTF-16 code units |
 
 ## 13. Deployment
 

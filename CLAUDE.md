@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-RegEx Tester is a mono-repo containing one frontend SPA and four backend APIs that provide real-time regex testing with match highlighting, group/capture extraction, and URL-based sharing via Base64Url encoding.
+RegEx Tester is a mono-repo containing one frontend SPA and five backend APIs that provide real-time regex testing with match highlighting, group/capture extraction, and URL-based sharing via Base64Url encoding.
 
 ### Projects
 
@@ -14,9 +14,10 @@ RegEx Tester is a mono-repo containing one frontend SPA and four backend APIs th
 | **api-nodejs** | Node.js 22+ / Express 5 | `api-nodejs/` |
 | **api-python** | Python 3.13 / FastAPI | `api-python/` |
 | **api-java** | Java 21 / Javalin 6.7 | `api-java/` |
+| **api-rust** | Rust (edition 2024) / axum 0.8 / `regex` 1.13 | `api-rust/` |
 | **ui-vuejs** | Vue 3 / Vite 6 SPA | `ui-vuejs/` |
 
-The Vue.js frontend supports switching between all four backends at runtime via an engine dropdown, driven by each backend's `GET /api/capabilities` response.
+The Vue.js frontend supports switching between all five backends at runtime via an engine dropdown, driven by each backend's `GET /api/capabilities` response.
 
 See [README.md](README.md) for a quick start, [ARCHITECTURE.md](ARCHITECTURE.md) for the system-level
 design (diagrams, cross-cutting concerns, engine divergences), and [DEPLOYMENT.md](DEPLOYMENT.md) for
@@ -55,6 +56,14 @@ mvn package -DskipTests        # Build; produces target/app.jar
 java -jar target/app.jar       # Server at http://localhost:5300 (also the dev server)
 ```
 
+### api-rust
+
+```bash
+cargo build --release          # Build; produces target/release/api-rust (api-rust.exe on Windows)
+cargo run --release            # Server at http://localhost:5400 (also the dev server)
+cargo test                     # Unit tests (option registry, flag effects, offsets, CORS rule)
+```
+
 ### ui-vuejs
 
 ```bash
@@ -67,7 +76,7 @@ npm run preview                # Preview production build
 
 ## Architecture
 
-### API Contract (shared by all four backends)
+### API Contract (shared by all five backends)
 
 Every backend implements the same canonical v1 contract, so any frontend can talk to any engine
 without engine-specific branching. The source of truth is
@@ -152,42 +161,62 @@ There is no DI container: every HTTP concern lives in `App`, and the services ar
 Javalin enforces the 8192-byte body limit *during* the body read, so the `bodyAsClass` catch must
 rethrow `HttpResponseException` or a 413 silently becomes a 400.
 
+### api-rust Key Files
+
+- `src/main.rs` — entry point: stdout tracing, `ring` TLS provider install, bounded telemetry init, CORS layer, listener on `0.0.0.0:$PORT` (default 5400), graceful shutdown; owns the contract limit constants (`MAX_REQUEST_BODY_BYTES`, `PATTERN_MAX_LENGTH`, `TEXT_MAX_LENGTH`, `REPLACE_MAX_LENGTH`, `REQUEST_TIMEOUT`)
+- `src/routes/mod.rs` — router + `AppState`; `src/routes/home.rs` — GET /, GET /api/capabilities, GET /openapi/v1.json, GET /scalar/v1; `src/routes/regex.rs` — POST /api/regex (hand-parsed JSON so a wrongly typed field is a 400 ProblemDetails, UTF-16 length validation, matching on `spawn_blocking`)
+- `src/middleware/cors.rs` — never `*`; localhost reflected unless `ENVIRONMENT=production`
+- `src/middleware/max_body_size.rs` — `Content-Length` check plus a bounded read (`http_body_util::Limited`) -> HTTP 413 before parsing, chunked bodies included
+- `src/middleware/request_timeout.rs` — 5s `tokio::time::timeout` (200 response, not 408)
+- `src/services/regex_processor.rs` — `regex` crate engine, 15s deadline, UTF-8 byte -> UTF-16 offset conversion
+- `src/services/capabilities.rs` — GET /api/capabilities document and the single `ENGINE_KEY` constant
+- `src/services/telemetry.rs` — Cosmos REST API with Entra ID (managed identity endpoint, Azure CLI locally); no SDK, no key
+- `src/options.rs` — bitmask -> `RegexBuilder` settings (`build_regex`) and the shared option registry
+- `src/problem.rs` — RFC 9457 bodies for 400 and 413
+- `build.rs` — embeds the canonical `docs/open-api/regex-tester-api.v1.yaml` (as JSON) and the `rustc`/`regex` versions reported in `runtime.framework`
+
+There is no DI container. `/openapi/v1.json` is the canonical contract served byte-for-byte, so
+editing the canonical YAML changes what api-rust serves on its next build.
+
 ### ui-vuejs Key Files
 
 - `src/components/RegexTester.vue` — main component with engine switching and capability-driven options
-- `src/config.js` — registers all four engines; `src/config.dotnet.js` / `config.nodejs.js` / `config.python.js` / `config.java.js` hold per-engine bundled fallback config
+- `src/config.js` — registers all five engines; `src/config.dotnet.js` / `config.nodejs.js` / `config.python.js` / `config.java.js` / `config.rust.js` hold per-engine bundled fallback config
 - `src/utils/encodeUriHelper.js` — Base64Url encode/decode (RFC7515)
-- `.env` / `.env.production` — API base URLs for .NET (port 5000), Node.js (port 5100), Python (port 5200), and Java (port 5300)
+- `.env` / `.env.production` — API base URLs for .NET (port 5000), Node.js (port 5100), Python (port 5200), Java (port 5300), and Rust (port 5400)
 
 ### Regex Options (bitwise flags)
 
 128 is permanently reserved (historically .NET's internal `RegexOptions.Debug` bit) and MUST NOT
 be allocated to any future flag.
 
-| Flag | Value | .NET | Node.js | Python | Java |
-|------|-------|------|---------|--------|------|
-| IgnoreCase | 1 | `RegexOptions.IgnoreCase` | `i` flag | `re.IGNORECASE` | `CASE_INSENSITIVE` |
-| Multiline | 2 | `RegexOptions.Multiline` | `m` flag | `re.MULTILINE` | `MULTILINE` |
-| ExplicitCapture | 4 | `RegexOptions.ExplicitCapture` | no-op | no-op | no-op |
-| Compiled | 8 | `RegexOptions.Compiled` | no-op | no-op | no-op |
-| Singleline | 16 | `RegexOptions.Singleline` | `s` flag | `re.DOTALL` | `DOTALL` |
-| IgnorePatternWhitespace | 32 | `RegexOptions.IgnorePatternWhitespace` | strip whitespace/comments | `re.VERBOSE` | `COMMENTS` |
-| RightToLeft | 64 | `RegexOptions.RightToLeft` | no-op | no-op | no-op |
-| *(128 reserved)* | 128 | — | — | — | — |
-| ECMAScript | 256 | `RegexOptions.ECMAScript` | no-op (default) | no-op | no-op |
-| CultureInvariant | 512 | `RegexOptions.CultureInvariant` | no-op | no-op | no-op |
-| NonBacktracking | 1024 | `RegexOptions.NonBacktracking` | no-op | no-op | no-op |
-| HasIndices | 2048 | no-op | `d` flag (always applied internally; display-only) | no-op | no-op |
-| Global | 4096 | no-op | `g` flag (always applied internally; display-only) | no-op | no-op |
-| Unicode | 8192 | no-op | `u` flag | no-op | `UNICODE_CHARACTER_CLASS` |
-| UnicodeSets | 16384 | no-op | `v` flag | no-op | no-op |
-| ShowCaptures | 32768 | custom (stripped before execution) | custom (stripped before execution) | custom (stripped before execution) | custom (stripped before execution) |
-| Sticky | 65536 | no-op | `y` flag | no-op | no-op |
-| Ascii | 131072 | no-op | no-op | `re.ASCII` | no-op |
-| UnixLines | 262144 | no-op | no-op | no-op | `UNIX_LINES` |
-| Literal | 524288 | no-op | no-op | no-op | `LITERAL` |
-| UnicodeCase | 1048576 | no-op | no-op | no-op | `UNICODE_CASE` |
-| CanonicalEquivalence | 2097152 | no-op | no-op | no-op | `CANON_EQ` |
+| Flag | Value | .NET | Node.js | Python | Java | Rust |
+|------|-------|------|---------|--------|------|------|
+| IgnoreCase | 1 | `RegexOptions.IgnoreCase` | `i` flag | `re.IGNORECASE` | `CASE_INSENSITIVE` | `case_insensitive` |
+| Multiline | 2 | `RegexOptions.Multiline` | `m` flag | `re.MULTILINE` | `MULTILINE` | `multi_line` |
+| ExplicitCapture | 4 | `RegexOptions.ExplicitCapture` | no-op | no-op | no-op | no-op |
+| Compiled | 8 | `RegexOptions.Compiled` | no-op | no-op | no-op | no-op (always compiled to automata) |
+| Singleline | 16 | `RegexOptions.Singleline` | `s` flag | `re.DOTALL` | `DOTALL` | `dot_matches_new_line` |
+| IgnorePatternWhitespace | 32 | `RegexOptions.IgnorePatternWhitespace` | strip whitespace/comments | `re.VERBOSE` | `COMMENTS` | `ignore_whitespace` |
+| RightToLeft | 64 | `RegexOptions.RightToLeft` | no-op | no-op | no-op | no-op |
+| *(128 reserved)* | 128 | — | — | — | — | — |
+| ECMAScript | 256 | `RegexOptions.ECMAScript` | no-op (default) | no-op | no-op | no-op |
+| CultureInvariant | 512 | `RegexOptions.CultureInvariant` | no-op | no-op | no-op | no-op |
+| NonBacktracking | 1024 | `RegexOptions.NonBacktracking` | no-op | no-op | no-op | no-op (never backtracks anyway) |
+| HasIndices | 2048 | no-op | `d` flag (always applied internally; display-only) | no-op | no-op | no-op |
+| Global | 4096 | no-op | `g` flag (always applied internally; display-only) | no-op | no-op | no-op |
+| Unicode | 8192 | no-op | `u` flag | no-op | `UNICODE_CHARACTER_CLASS` | no-op (Unicode is the default) |
+| UnicodeSets | 16384 | no-op | `v` flag | no-op | no-op | no-op |
+| ShowCaptures | 32768 | custom (stripped before execution) | custom (stripped before execution) | custom (stripped before execution) | custom (stripped before execution) | custom (stripped before execution) |
+| Sticky | 65536 | no-op | `y` flag | no-op | no-op | no-op |
+| Ascii | 131072 | no-op | no-op | `re.ASCII` | no-op | `unicode(false)` |
+| UnixLines | 262144 | no-op | no-op | no-op | `UNIX_LINES` | no-op |
+| Literal | 524288 | no-op | no-op | no-op | `LITERAL` | no-op |
+| UnicodeCase | 1048576 | no-op | no-op | no-op | `UNICODE_CASE` | no-op |
+| CanonicalEquivalence | 2097152 | no-op | no-op | no-op | `CANON_EQ` | no-op |
+| SwapGreed | 4194304 | no-op | no-op | no-op | no-op | `swap_greed` |
+| Crlf | 8388608 | no-op | no-op | no-op | no-op | `crlf` |
+| Octal | 16777216 | no-op | no-op | no-op | no-op | `octal` |
 
 api-nodejs always applies the `g` and `d` flags internally regardless of the `Global`/`HasIndices`
 bits, so it returns every match and full index data unconditionally; those two bits remain in the
@@ -195,17 +224,35 @@ capability list purely for display purposes.
 
 api-java supports `Unicode` but not `Ascii` — the inverse of api-python. Java's `Pattern` is
 ASCII-oriented by default and opts *in* to Unicode character classes, whereas Python's `re` is
-Unicode by default and opts *out*. Java also restricts named-group names to `[a-zA-Z][a-zA-Z0-9]*`,
-so `(?<my_group>x)` compiles on the other three engines but is a pattern error on Java (returned as
-a normal `error` string with HTTP 200).
+Unicode by default and opts *out*. api-rust has the Python shape: the `regex` crate is Unicode by
+default and `Ascii` maps to `unicode(false)` — and, exactly as `regex::Regex` does, it then rejects a
+pattern that could match invalid UTF-8 (`.`, `[^a]`, `\xFF`) with "pattern can match invalid
+UTF-8". Java also restricts named-group names to `[a-zA-Z][a-zA-Z0-9]*`, so `(?<my_group>x)`
+compiles on the other four engines but is a pattern error on Java (returned as a normal `error`
+string with HTTP 200).
 
-The top four bits (262144–2097152) are Java-only: `java.util.regex.Pattern` is the only one of the
-four engines offering them. Note that `UnicodeCase` (1048576) overlaps `Unicode` (8192) — Java's
+The bits 262144–2097152 are Java-only: `java.util.regex.Pattern` is the only one of the five
+engines offering them. Note that `UnicodeCase` (1048576) overlaps `Unicode` (8192) — Java's
 `UNICODE_CHARACTER_CLASS` implies `UNICODE_CASE`, so the separate bit exists only to request
 Unicode case folding *without* making `\w`, `\d`, `\s` and `\b` Unicode-aware.
 
+The top three bits (4194304–16777216) are Rust-only `RegexBuilder` switches, added with api-rust as
+an additive change (`contractVersion` stays `"1.0"`). `SwapGreed` swaps greedy and lazy quantifiers;
+`Crlf` makes `^`/`$` (with `Multiline`) treat `\r`, `\n` and `\r\n` as line terminators and keeps
+`.` off both `\r` and `\n`; `Octal` allows `\141`-style escapes (off by default so `\1` stays a
+"backreferences are not supported" error). Java already handles `\r\n`, and .NET, Node.js and Python
+already accept `\141`, so there they are no-ops. On api-rust the capability `flag` is the
+`RegexBuilder` method name.
+
+api-rust also diverges in ways no bit controls: the crate has **no look-around and no
+backreferences** (compile errors, returned with HTTP 200), it guarantees linear-time search, its
+replace templates are native (`$1a` is a group named `1a`; write `${1}a`; a missing group expands
+to `""`), and its `index`/`length` are converted from UTF-8 bytes to UTF-16 code units — the same
+unit as .NET, Node.js and Java (api-python reports code points).
+
 Python's `re.LOCALE` and `re.DEBUG` are deliberately left unallocated — the former cannot be used
-with `str` patterns at all, and the latter only writes to server stdout. See
+with `str` patterns at all, and the latter only writes to server stdout. So are Rust's numeric
+`size_limit`/`dfa_size_limit`/`nest_limit` and the byte-valued `line_terminator`. See
 [docs/design/api-contract.md](docs/design/api-contract.md) §7.
 
 ### Deployment
@@ -214,21 +261,22 @@ with `str` patterns at all, and the latter only writes to server stdout. See
 - **api-nodejs**: Azure App Service (`regex-tester-api-nodejs.azurewebsites.net`)
 - **api-python**: Azure App Service (app `regex-tester-api-python`, host `regex-tester-api-python-c9apa4ekfta6hac6.centralus-01.azurewebsites.net`)
 - **api-java**: Azure App Service (app `regex-tester-api-java`, host `regex-tester-api-java-addef8dcgjbqa6bc.centralus-01.azurewebsites.net`)
+- **api-rust**: Azure App Service (app `regex-tester-api-rust`, not provisioned yet; `.env.production` uses the placeholder host `regex-tester-api-rust.azurewebsites.net`). App Service has no Rust stack, so CI builds a static `x86_64-unknown-linux-musl` binary and runs it on a Linux `NODE|22-lts` app with a startup command — see [DEPLOYMENT.md](DEPLOYMENT.md)
 - **Frontend**: GitHub Pages (`https://regextester.github.io/`)
-- **Telemetry**: Azure Cosmos DB (all four backends, optional — disabled when the endpoint setting is empty). Authenticated with Entra ID and a system-assigned managed identity; there is no account key or connection string anywhere. api-dotnet/api-python/api-java use `DefaultAzureCredential`; api-nodejs uses the managed identity endpoint + Cosmos REST API over `fetch` (no SDK in production — it was 95% of its installed files).
+- **Telemetry**: Azure Cosmos DB (all five backends, optional — disabled when the endpoint setting is empty). Authenticated with Entra ID and a system-assigned managed identity; there is no account key or connection string anywhere. api-dotnet/api-python/api-java use `DefaultAzureCredential`; api-nodejs uses the managed identity endpoint + Cosmos REST API over `fetch` (no SDK in production — it was 95% of its installed files), and api-rust does the same over `reqwest`.
 
 ### Testing
 
 - `tests/contract/` — a language-agnostic conformance suite (vitest + ajv), run against a single
   backend at a time via the `BASE_URL` environment variable, e.g.
-  `BASE_URL=http://localhost:5200 npx vitest run`. It has 10 spec files and validates every
+  `BASE_URL=http://localhost:5200 npx vitest run`. It has 46 tests in 10 spec files and validates every
   `/api/regex` response against the canonical OpenAPI schema plus the behavioural MUST rules in
   [docs/design/api-contract.md](docs/design/api-contract.md). See
   [tests/contract/README.md](tests/contract/README.md).
-- `.github/workflows/contract-tests.yml` runs this suite against all four backends in CI on every
+- `.github/workflows/contract-tests.yml` runs this suite against all five backends in CI on every
   push/PR.
 
 ### Documentation
 
-- OpenAPI specs: served at `/openapi/v1.json` and Swagger UI at `/scalar/v1` (all four backends)
+- OpenAPI specs: served at `/openapi/v1.json` and an explorer at `/scalar/v1` (all five backends; api-rust serves the canonical document verbatim with Scalar)
 - Design docs: `docs/design/`

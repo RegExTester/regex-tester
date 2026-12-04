@@ -8,9 +8,10 @@
 | api-nodejs | Node.js 22 / Express 5 | `api-nodejs/` | 5100 | `NODEJS` |
 | api-python | Python 3.13 / FastAPI | `api-python/` | 5200 | `PYTHON` |
 | api-java | Java 21 / Javalin 6.7 | `api-java/` | 5300 | `JAVA` |
+| api-rust | Rust (edition 2024) / axum 0.8 / `regex` 1.13 | `api-rust/` | 5400 | `RUST` |
 | ui-vuejs | Vue 3 / Vite 6 SPA | `ui-vuejs/` | **4000** | — |
 
-Next free backend port for a new engine: **5400**.
+Next free backend port for a new engine: **5500**.
 
 ## Endpoints (identical on every backend)
 
@@ -54,9 +55,19 @@ Next free backend port for a new engine: **5400**.
 - `src/main/resources/simplelogger.properties`, `pom.xml` (`<finalName>app</finalName>`)
 - Gotcha: rethrow `HttpResponseException` from the `bodyAsClass` catch, or the 413 becomes a 400
 
+**api-rust** (no DI container)
+- `src/main.rs` — tracing to stdout, `ring` TLS provider, bounded telemetry init, CORS layer, listener; contract limit constants
+- `src/routes/mod.rs` (router + `AppState`), `src/routes/home.rs`, `src/routes/regex.rs` (hand-parsed JSON, UTF-16 length validation, `spawn_blocking`)
+- `src/middleware/cors.rs`, `src/middleware/max_body_size.rs` (413 before parsing), `src/middleware/request_timeout.rs` (5 s -> HTTP 200)
+- `src/services/regex_processor.rs` — `regex` crate, 15 s deadline between matches, UTF-8 -> UTF-16 offsets
+- `src/services/capabilities.rs` (`ENGINE_KEY`), `src/services/telemetry.rs` (Cosmos REST + Entra ID, no SDK)
+- `src/options.rs` — bitmask -> `RegexBuilder` settings + option registry; `src/problem.rs` — RFC 9457 bodies
+- `build.rs` — embeds the canonical YAML as `/openapi/v1.json`, so editing the contract changes what api-rust serves
+- Gotcha: no look-around and no backreferences — they are compile errors (HTTP 200 `error`), by design
+
 **ui-vuejs**
 - `src/components/RegexTester.vue` — main component, engine switching, capability-driven options
-- `src/config.js` — registers engines; `config.dotnet.js` / `config.nodejs.js` / `config.python.js` / `config.java.js`
+- `src/config.js` — registers engines; `config.dotnet.js` / `config.nodejs.js` / `config.python.js` / `config.java.js` / `config.rust.js`
 - Each `config.<engine>.js` also carries a `DOCS_URL` rendered by the `docsUrl` computed — no template change needed per engine
 - `src/utils/encodeUriHelper.js` — Base64Url (RFC 7515)
 - `.env` / `.env.production` — `VITE_API_<ENGINE>` base URLs
@@ -78,6 +89,9 @@ Push-Location d:\git\regex-tester\api-python; .\.venv\Scripts\python.exe -m uvic
 
 # api-java (JDK/Maven are user-local, so set them in every new shell)
 $env:JAVA_HOME="$env:LOCALAPPDATA\jdk\jdk-21.0.12+8"; $env:PATH="$env:JAVA_HOME\bin;$env:LOCALAPPDATA\maven\apache-maven-3.9.16\bin;$env:PATH"; Push-Location d:\git\regex-tester\api-java; java -jar target\app.jar
+
+# api-rust (cargo on PATH; the first build takes a few minutes)
+Push-Location d:\git\regex-tester\api-rust; cargo run --release
 
 # ui-vuejs
 Push-Location d:\git\regex-tester\ui-vuejs; npm.cmd start
@@ -101,7 +115,7 @@ Push-Location d:\git\regex-tester\tests\contract; $env:BASE_URL='http://localhos
 Do **not** pass `--root` — it breaks module resolution and every suite fails to collect with
 "no tests", which looks like a real regression but is not.
 
-`.github/workflows/contract-tests.yml` runs this against all four backends on every push and PR.
+`.github/workflows/contract-tests.yml` runs this against all five backends on every push and PR.
 It is also a **reusable workflow** (`workflow_call`) that every deploy workflow calls as a gating
 `test` job — nothing deploys unless all engines are green for that commit. Preserve that wiring.
 
@@ -113,7 +127,9 @@ With the backend running, from the repo root:
 node -e "fetch('http://localhost:5000/openapi/v1.json').then(r=>r.json()).then(o=>require('fs').writeFileSync('docs/open-api/api-dotnet.v1.json', JSON.stringify(o,null,2)+'\n'))"
 ```
 
-Repeat for 5100 → `api-nodejs.v1.json`, 5200 → `api-python.v1.json`, and 5300 → `api-java.v1.json`.
+Repeat for 5100 → `api-nodejs.v1.json`, 5200 → `api-python.v1.json`, 5300 → `api-java.v1.json`,
+and 5400 → `api-rust.v1.json`. api-rust's document *is* the canonical YAML converted to JSON, so
+regenerate it (after rebuilding api-rust) whenever the YAML changes.
 
 **Never use PowerShell's `ConvertTo-Json`** — it mangles deeply nested structures.
 
@@ -125,13 +141,14 @@ Repeat for 5100 → `api-nodejs.v1.json`, 5200 → `api-python.v1.json`, and 530
 Subagents leave servers running, which locks the .NET build output:
 
 ```powershell
-Get-NetTCPConnection -State Listen -LocalPort 5000,5100,5200,5300,4000 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
+Get-NetTCPConnection -State Listen -LocalPort 5000,5100,5200,5300,5400,4000 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
 ```
 
 ## Deployment
 
-Azure App Service: `regex-tester-api-dotnet` / `-nodejs` / `-python` / `-java`, resource group `regex-tester`,
-region `centralus`, plan SKU `S1`. Frontend on GitHub Pages via the external repo
+Azure App Service: `regex-tester-api-dotnet` / `-nodejs` / `-python` / `-java` / `-rust`, resource group
+`regex-tester`, region `centralus`, plan SKU `S1`. `regex-tester-api-rust` is not provisioned yet; it
+runs a static `x86_64-unknown-linux-musl` binary on a Linux `NODE|22-lts` app via a startup command. Frontend on GitHub Pages via the external repo
 `RegExTester/regextester.github.io` (branch `master`). Remote is `RegExTester/regex-tester`.
 
 The only two CI secrets: `AZURE_CREDENTIALS` (all backend deploys) and `PAGES_DEPLOY_TOKEN`

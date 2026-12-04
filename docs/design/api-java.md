@@ -35,7 +35,7 @@ api-java/
 │       ├── RegexProcessor.java            # Core java.util.regex matching/replace engine, 15s deadline
 │       ├── CapabilitiesService.java       # Builds the GET /api/capabilities response body
 │       ├── TimeLimitedCharSequence.java   # Deadline-enforcing CharSequence backing the 15s timeout
-│       └── TelemetryService.java          # Cosmos DB telemetry, standardized across all four backends (see §12)
+│       └── TelemetryService.java          # Cosmos DB telemetry, standardized across all five backends (see §12)
 ├── src/main/resources/simplelogger.properties
 └── pom.xml
 ```
@@ -45,7 +45,7 @@ concern lives in `App`, and the services are plain objects it constructs.
 
 ## 4. API Endpoints
 
-Same contract as the other three backends. See [api-contract.md](api-contract.md) and
+Same contract as the other four backends. See [api-contract.md](api-contract.md) and
 [regex-tester-api.v1.yaml](../open-api/regex-tester-api.v1.yaml) for the full request/response
 schemas.
 
@@ -146,9 +146,13 @@ the UI at `/scalar/v1`.
 | 524288 | Literal | `LITERAL` | Supported — the pattern is matched as a literal string |
 | 1048576 | UnicodeCase | `UNICODE_CASE` | Supported — see below |
 | 2097152 | CanonicalEquivalence | `CANON_EQ` | Supported — pattern `\u00E5` matches text `a\u030A` |
+| 4194304 | SwapGreed | — | No-op — Rust-only; `Pattern` has no flag that swaps greedy and lazy quantifiers |
+| 8388608 | Crlf | — | No-op — Java already treats `\r\n` as one line terminator unless `UnixLines` is set |
+| 16777216 | Octal | — | No-op — Java always accepts octal escapes, but only in its `\0nnn` form: `\0141` matches `a`, Rust's `\141` spelling does not |
 
-These four are the only bits in the registry that **no other engine supports**;
-`java.util.regex.Pattern` is the sole source of them among the four backends.
+The four bits 262144–2097152 are the only bits in the registry that **no other engine supports**;
+`java.util.regex.Pattern` is the sole source of them among the five backends. The three bits above
+them belong to api-rust in the same way.
 
 `UnicodeCase` overlaps `Unicode`: `UNICODE_CHARACTER_CLASS` implies `UNICODE_CASE`, so setting bit
 8192 already enables Unicode case folding. Bit 1048576 exists to request that folding on its own —
@@ -225,21 +229,22 @@ startup time.
 
 ## 12. Key Differences from the other backends
 
-| Aspect | api-dotnet | api-nodejs | api-python | api-java |
-|---|---|---|---|---|
-| Runtime | .NET 10.0 | Node.js 22+ | Python >= 3.11 | Java 21 |
-| Port | 5000/5001 | 5100 | 5200 | 5300 |
-| Regex engine | `System.Text.RegularExpressions` | JavaScript `RegExp` | stdlib `re` | `java.util.regex` |
-| `features.captures` | `"multi"` — `Group.Captures` retains every capture of a repeated group | `"single"` | `"single"` | `"single"` — `Matcher` only exposes the last capture per group, so `ShowCaptures` yields a single-element `captures` array |
-| Regex timeout enforcement | Native `Regex` timeout | Between-match deadline check | Between-match deadline check | Deadline-checking `CharSequence` — preempts mid-match, unlike the two engines above |
-| Telemetry | Azure Cosmos DB | Azure Cosmos DB | Azure Cosmos DB | Azure Cosmos DB — standardized 12-field document, same `/timestamp` partition key, fire-and-forget on a daemon executor (see `TelemetryService.java`) |
-| OpenAPI generation | Built-in ASP.NET OpenApi | Custom JSDoc parser | Built-in FastAPI/Pydantic generation | javalin-openapi annotation processor, at compile time |
-| Named group syntax | `(?<name>...)` native | `(?<name>...)` native | Translated to `(?P<name>...)` | `(?<name>...)` native, but names are restricted to `[a-zA-Z][a-zA-Z0-9]*` |
-| Unicode/Ascii flags | Neither | `Unicode` (`u` flag) | `Ascii` only | `Unicode` only |
+| Aspect | api-dotnet | api-nodejs | api-python | api-java | api-rust |
+|---|---|---|---|---|---|
+| Runtime | .NET 10.0 | Node.js 22+ | Python >= 3.11 | Java 21 | Rust (edition 2024, MSRV 1.89) |
+| Port | 5000/5001 | 5100 | 5200 | 5300 | 5400 |
+| Regex engine | `System.Text.RegularExpressions` | JavaScript `RegExp` | stdlib `re` | `java.util.regex` | `regex` crate |
+| `features.captures` | `"multi"` — `Group.Captures` retains every capture of a repeated group | `"single"` | `"single"` | `"single"` — `Matcher` only exposes the last capture per group, so `ShowCaptures` yields a single-element `captures` array | `"single"` |
+| Regex timeout enforcement | Native `Regex` timeout | Between-match deadline check | Between-match deadline check | Deadline-checking `CharSequence` — preempts mid-match, unlike the two engines on its left | Between-match deadline check; the crate's linear-time search means no single match can run away |
+| Telemetry | Azure Cosmos DB | Azure Cosmos DB | Azure Cosmos DB | Azure Cosmos DB — standardized 12-field document, same `/timestamp` partition key, fire-and-forget on a daemon executor (see `TelemetryService.java`) | Azure Cosmos DB — same document, fire-and-forget on a spawned tokio task |
+| OpenAPI generation | Built-in ASP.NET OpenApi | Custom JSDoc parser | Built-in FastAPI/Pydantic generation | javalin-openapi annotation processor, at compile time | None — serves the canonical document, embedded at build time |
+| Named group syntax | `(?<name>...)` native | `(?<name>...)` native | Translated to `(?P<name>...)` | `(?<name>...)` native, but names are restricted to `[a-zA-Z][a-zA-Z0-9]*` | `(?<name>...)` and `(?P<name>...)` both native |
+| Unicode/Ascii flags | Neither | `Unicode` (`u` flag) | `Ascii` only | `Unicode` only | `Ascii` only |
 
-The group-name restriction is the one case where an identical pattern legitimately behaves
-differently across engines: `(?<my_group>x)` compiles on the other three and is a syntax error on
-Java, reported as a normal `error` string.
+The group-name restriction is the one case where a pattern valid on the other engines is a syntax
+error on Java: `(?<my_group>x)` compiles on the other four and is reported as a normal `error`
+string here. (api-rust has its own, larger set of such patterns — it supports no look-around and no
+backreferences; see [api-rust.md](api-rust.md).)
 
 ## 13. Deployment
 

@@ -24,7 +24,7 @@ workflows already expect — reuse them exactly unless you also edit the workflo
 # Resource group
 az group create --name regex-tester --location centralus
 
-# App Service plan (Linux, shared by all four backends)
+# App Service plan (Linux, shared by all five backends)
 az appservice plan create \
   --name regex-tester-plan \
   --resource-group regex-tester \
@@ -44,6 +44,12 @@ az webapp create --name regex-tester-api-python --resource-group regex-tester \
 
 az webapp create --name regex-tester-api-java --resource-group regex-tester \
   --plan regex-tester-plan --runtime "JAVA:21-java21"
+
+# api-rust: App Service has no Rust stack, so the app is a static musl binary run by a startup
+# command on a Linux built-in stack. Any Linux stack works; Node is used because App Service
+# reliably injects PORT there.
+az webapp create --name regex-tester-api-rust --resource-group regex-tester \
+  --plan regex-tester-plan --runtime "NODE:22-lts"
 ```
 
 > **App name vs. default hostname.** These are no longer the same string. Azure now assigns each new
@@ -53,6 +59,12 @@ az webapp create --name regex-tester-api-java --resource-group regex-tester \
 > `regex-tester-api-java` at `regex-tester-api-java-addef8dcgjbqa6bc.centralus-01.azurewebsites.net`.
 > The two older apps (`-dotnet`, `-nodejs`) predate this and still use the short
 > `<app-name>.azurewebsites.net` form.
+>
+> **`regex-tester-api-rust` is not provisioned yet.** Until it is, `ui-vuejs/.env.production`
+> carries the placeholder `VITE_API_RUST=https://regex-tester-api-rust.azurewebsites.net`. Azure
+> will almost certainly assign it a unique hostname like the python and java apps got, so once the
+> app exists, read its `defaultHostName` back (command below) and update `VITE_API_RUST` — otherwise
+> the deployed frontend shows the Rust engine as offline.
 >
 > The **app name** is what the deploy workflows use (`AZURE_WEBAPP_NAME`), and it is unchanged — do
 > not edit the workflows. The **hostname** is what the frontend calls, so it lives in
@@ -104,7 +116,7 @@ Enable a system-assigned identity on each web app and grant it the data-plane ro
 
 ```bash
 for app in regex-tester-api-dotnet regex-tester-api-nodejs \
-           regex-tester-api-python regex-tester-api-java; do
+           regex-tester-api-python regex-tester-api-java regex-tester-api-rust; do
   principal=$(az webapp identity assign --name "$app" --resource-group regex-tester \
     --query principalId -o tsv)
 
@@ -127,7 +139,9 @@ az cosmosdb sql role assignment create --account-name regex-tester-cosmos \
 ```
 
 > Locally, `DefaultAzureCredential` finds your session by shelling out to `az`, so the Azure CLI must
-> be **on `PATH` of the process running the backend**. A backend started from a shell without it
+> be **on `PATH` of the process running the backend**. api-nodejs and api-rust have no
+> `DefaultAzureCredential`, but fall back the same way: api-rust runs
+> `az account get-access-token --resource https://<account-host>` (through `cmd /C az` on Windows). A backend started from a shell without it
 > reports `Azure CLI could not be found` and starts with telemetry disabled.
 
 Role assignments take up to a minute each to propagate. Verify:
@@ -141,7 +155,7 @@ az cosmosdb sql role assignment list --account-name regex-tester-cosmos \
 
 | App | Setting | Value | Notes |
 |---|---|---|---|
-| all four | `ALLOW_CORS` / `AllowCors` | *(empty, or extra comma-separated origins)* | `https://regextester.github.io` and `localhost` are always allowed in code; this adds more |
+| all five | `ALLOW_CORS` / `AllowCors` | *(empty, or extra comma-separated origins)* | `https://regextester.github.io` and `localhost` are always allowed in code; this adds more |
 | api-dotnet | `Cosmos__Endpoint` | `https://regex-tester-cosmos.documents.azure.com:443/` | Not a secret. App Service flattens nested config keys with `__` |
 | api-dotnet | `Cosmos__Database` | `regex-tester-db` | |
 | api-dotnet | `Cosmos__Container` | `telemetry` | |
@@ -158,14 +172,20 @@ az cosmosdb sql role assignment list --account-name regex-tester-cosmos \
 | api-java | `COSMOS_CONTAINER` | `telemetry` | defaults to this value if unset |
 | api-java | `ENVIRONMENT` | `production` | **required** — see warning below |
 | api-java | `PORT` | *(leave unset)* | App Service injects its own `PORT`; code defaults to 5300 only for local dev |
+| api-rust | `COSMOS_ENDPOINT` | `https://regex-tester-cosmos.documents.azure.com:443/` | must be `https://`; anything else disables telemetry with a warning |
+| api-rust | `COSMOS_DATABASE` | `regex-tester-db` | defaults to this value if unset |
+| api-rust | `COSMOS_CONTAINER` | `telemetry` | defaults to this value if unset |
+| api-rust | `ENVIRONMENT` | `production` | **required** — see warning below |
+| api-rust | `SCM_DO_BUILD_DURING_DEPLOYMENT` | `false` | the package is a prebuilt binary; there is nothing for Oryx to build |
+| api-rust | `PORT` | *(leave unset)* | App Service injects its own `PORT`; code defaults to 5400 only for local dev |
 
 > An empty or absent endpoint setting disables telemetry silently, which is the intended
 > local-development and CI state. There is deliberately **no** `COSMOS_CONNECTION_STRING` /
 > `Cosmos__ConnectionString` setting any more; if you find one on a web app it is a leftover and
 > should be deleted.
 
-> **`ENVIRONMENT` warning.** `api-python` and `api-java` both default `ENVIRONMENT` to `development`
-> when the setting is absent. In development mode they open CORS to any `http(s)://localhost[:port]`
+> **`ENVIRONMENT` warning.** `api-python`, `api-java` and `api-rust` all default `ENVIRONMENT` to
+> `development` when the setting is absent. In development mode they open CORS to any `http(s)://localhost[:port]`
 > origin. If you deploy without setting `ENVIRONMENT=production`, the deployed instance keeps
 > reflecting localhost origins in production.
 
@@ -220,6 +240,9 @@ az cosmosdb sql role assignment list --account-name regex-tester-cosmos \
 >
 > az webapp config appsettings list --name regex-tester-api-java \
 >   --resource-group regex-tester --query "[?name=='ENVIRONMENT']"
+>
+> az webapp config appsettings list --name regex-tester-api-rust \
+>   --resource-group regex-tester --query "[?name=='ENVIRONMENT']"
 > ```
 
 Example of setting app settings directly:
@@ -233,6 +256,11 @@ az webapp config appsettings set --name regex-tester-api-dotnet --resource-group
 
 az webapp config appsettings set --name regex-tester-api-python --resource-group regex-tester \
   --settings ENVIRONMENT=production \
+             COSMOS_ENDPOINT="$COSMOS_ENDPOINT" \
+             COSMOS_DATABASE="regex-tester-db" COSMOS_CONTAINER="telemetry"
+
+az webapp config appsettings set --name regex-tester-api-rust --resource-group regex-tester \
+  --settings ENVIRONMENT=production SCM_DO_BUILD_DURING_DEPLOYMENT=false \
              COSMOS_ENDPOINT="$COSMOS_ENDPOINT" \
              COSMOS_DATABASE="regex-tester-db" COSMOS_CONTAINER="telemetry"
 ```
@@ -258,11 +286,26 @@ the deployed artifact is `app.jar` — exactly what App Service's Java SE contai
 mistake, clear it with `az webapp config set --name regex-tester-api-java --resource-group
 regex-tester --startup-file ""`.
 
+`api-rust` **does** need a startup command, because it runs as a self-contained executable on a
+stack that knows nothing about it. Like api-python's, it is set by the deploy workflow through the
+`startup-command` input of `azure/webapps-deploy@v3`; the equivalent manual command is:
+
+```bash
+az webapp config set --name regex-tester-api-rust --resource-group regex-tester \
+  --startup-file "chmod +x /home/site/wwwroot/api-rust && /home/site/wwwroot/api-rust"
+```
+
+The `chmod +x` is required, not cosmetic: zip deploy does not preserve the executable bit, so
+without it the container cannot start the binary. The binary is built for
+`x86_64-unknown-linux-musl` and is fully static, so it does not depend on the glibc version of
+whatever Debian image the Node stack uses. It listens on `0.0.0.0:$PORT`, and App Service supplies
+`PORT`.
+
 ## 4. Creating deployment credentials
 
 ### Currently wired: a service-principal secret (`AZURE_CREDENTIALS`)
 
-**This is what the committed workflows in `.github/workflows/` actually use today.** All four
+**This is what the committed workflows in `.github/workflows/` actually use today.** All five
 backend deploy workflows authenticate with `azure/login@v2` and `creds: ${{ secrets.AZURE_CREDENTIALS }}`,
 a JSON service-principal secret:
 
@@ -279,7 +322,7 @@ it periodically.
 ### Recommended improvement: OIDC / federated credentials
 
 OIDC avoids storing any long-lived secret in GitHub at all, but **adopting it requires editing the
-four deploy workflows** — as committed today they use `AZURE_CREDENTIALS`, not `client-id` /
+five backend deploy workflows** — as committed today they use `AZURE_CREDENTIALS`, not `client-id` /
 `tenant-id` / `subscription-id`. Treat the steps below as a migration, not something already in
 effect:
 
@@ -313,7 +356,7 @@ secret is referenced anywhere in this repo.
 
 | Secret | Used by | What it is | How to generate |
 |---|---|---|---|
-| `AZURE_CREDENTIALS` | `deploy-api-dotnet.yml`, `deploy-api-nodejs.yml`, `deploy-api-python.yml`, `deploy-api-java.yml` | Service-principal JSON for `azure/login@v2` | `az ad sp create-for-rbac --sdk-auth` scoped to the `regex-tester` resource group (§4) |
+| `AZURE_CREDENTIALS` | `deploy-api-dotnet.yml`, `deploy-api-nodejs.yml`, `deploy-api-python.yml`, `deploy-api-java.yml`, `deploy-api-rust.yml` | Service-principal JSON for `azure/login@v2` | `az ad sp create-for-rbac --sdk-auth` scoped to the `regex-tester` resource group (§4) |
 | `PAGES_DEPLOY_TOKEN` | `deploy-ui-vuejs.yml` only | A GitHub [personal access token](https://github.com/settings/tokens) with `repo` scope on the external `RegExTester/regextester.github.io` repository | Create a fine-grained or classic PAT with write access to that repo's contents |
 
 Add secrets at **Settings → Secrets and variables → Actions → New repository secret** on this
@@ -332,9 +375,10 @@ before publishing:
 - `.nojekyll` — an empty marker file so GitHub Pages does not run its Jekyll processing step over
   the built assets.
 
-`ui-vuejs/.env.production` points the four engine base URLs at the live Azure hosts
+`ui-vuejs/.env.production` points the five engine base URLs at the live Azure hosts
 (`https://regex-tester-api-*.azurewebsites.net`); it's baked into the build at `npm run build-prod`
-time, so no runtime configuration is needed on Pages.
+time, so no runtime configuration is needed on Pages. `VITE_API_RUST` is still a placeholder until
+`regex-tester-api-rust` is provisioned (§2).
 
 To stand up the target Pages repo yourself: create `RegExTester/regextester.github.io` (or your own
 equivalent — update `external_repository` in the workflow if you rename it), then enable Pages on
@@ -343,15 +387,20 @@ it (**Settings → Pages → Source: Deploy from a branch → `master` / root**)
 ## 7. CI
 
 `contract-tests.yml` runs on every push to `main` and on every pull request. It matrix-builds all
-four backends, starts each on its real port (5000/5100/5200/5300), polls
+five backends, starts each on its real port (5000/5100/5200/5300/5400), polls
 `GET /api/capabilities` with `curl` (up to 30 times, 2 s apart) until ready, then runs the
 [tests/contract/](tests/contract/) vitest suite against it with `BASE_URL` set accordingly. This is
-the gate that proves a change didn't break the shared contract on any engine.
+the gate that proves a change didn't break the shared contract on any engine. api-rust is built
+with the runner image's preinstalled stable Rust (`cargo build --release --locked`), with
+`~/.cargo` and `api-rust/target` cached on the hash of `Cargo.lock`.
 
-The five deploy workflows are each **path-filtered** to their own project directory plus their own
+The six deploy workflows are each **path-filtered** to their own project directory plus their own
 workflow file (e.g. `deploy-api-python.yml` only triggers on changes under `api-python/**` or to
 itself), so editing one backend never redeploys the others, and editing the frontend never
-redeploys any backend. Every deploy workflow also supports manual `workflow_dispatch`.
+redeploys any backend. The one addition is `deploy-api-rust.yml`, which also triggers on
+`docs/open-api/regex-tester-api.v1.yaml`: api-rust embeds that canonical document at build time and
+serves it as `/openapi/v1.json`, so a contract edit changes what it serves. Every deploy workflow also
+supports manual `workflow_dispatch`.
 
 ### Deploys are gated on a green test suite
 
@@ -371,8 +420,8 @@ jobs:
 
 Consequences worth knowing:
 
-- **All four engines must be green, for every deploy — including the frontend.** The backends
-  implement one shared contract and the frontend talks to all four, so a red `api-python` blocks a
+- **All five engines must be green, for every deploy — including the frontend.** The backends
+  implement one shared contract and the frontend talks to all five, so a red `api-python` blocks a
   `ui-vuejs` deploy as well. This is intentional.
 - **`workflow_dispatch` is gated too.** There is deliberately no `skip_tests` input; a manual deploy
   runs the same suite. If you genuinely must ship past a red suite, fix or quarantine the test in a
@@ -396,6 +445,8 @@ curl -s https://regex-tester-api-dotnet.azurewebsites.net/api/capabilities | gre
 curl -s https://regex-tester-api-nodejs.azurewebsites.net/api/capabilities | grep -o '"engineKey":"[A-Z]*"'
 curl -s https://regex-tester-api-python-c9apa4ekfta6hac6.centralus-01.azurewebsites.net/api/capabilities | grep -o '"engineKey":"[A-Z]*"'
 curl -s https://regex-tester-api-java-addef8dcgjbqa6bc.centralus-01.azurewebsites.net/api/capabilities | grep -o '"engineKey":"[A-Z]*"'
+# api-rust: substitute the real defaultHostName once the app is provisioned (§2)
+curl -s https://regex-tester-api-rust.azurewebsites.net/api/capabilities | grep -o '"engineKey":"[A-Z]*"'
 
 # Each backend: a simple match should come back populated
 curl -s -X POST https://regex-tester-api-python-c9apa4ekfta6hac6.centralus-01.azurewebsites.net/api/regex \
@@ -406,7 +457,7 @@ curl -s -X POST https://regex-tester-api-python-c9apa4ekfta6hac6.centralus-01.az
 curl -sI https://regex-tester-api-dotnet.azurewebsites.net/ | grep -i location
 ```
 
-Then open `https://regextester.github.io/`, switch the engine dropdown between all four backends,
+Then open `https://regextester.github.io/`, switch the engine dropdown between all five backends,
 and confirm each returns matches without a CORS error in the browser console.
 
 ## 9. Rollback and troubleshooting
@@ -415,7 +466,7 @@ and confirm each returns matches without a CORS error in the browser console.
   use `az webapp deployment list-publishing-profiles` / the Azure Portal's deployment slots/history
   to redeploy a prior package. This repo does not currently use deployment slots.
 - **CORS failures**: confirm `ALLOW_CORS` / `AllowCors` on the backend includes the calling origin,
-  and for api-python and api-java confirm `ENVIRONMENT=production` is actually set (otherwise it's
+  and for api-python, api-java and api-rust confirm `ENVIRONMENT=production` is actually set (otherwise it's
   not a CORS bug, it's overly-permissive dev CORS silently active).
 - **App Service cold starts vs. the 5 s request timeout**: a cold Linux App Service instance can
   take longer than 5 s to serve its first request after idling, which the *client* sees as the
@@ -429,7 +480,8 @@ and confirm each returns matches without a CORS error in the browser console.
   throttles CPU against a daily quota, which hits JVM startup hardest. Replacing Spring Boot with
   Javalin (TASK-30) cut api-java's baseline from 2.31 s to 0.70 s, putting all four engines within
   the same band (measured locally: 0.5 s for .NET, 0.7 s for Java, 0.9 s for Python, 1.1 s for
-  Node). Cold starts remain, but no single engine is now the outlier. The options are:
+  Node). Cold starts remain, but no single engine is now the outlier. (api-rust, a single native
+  binary, postdates that measurement.) The options are:
 
   - Move the plan to **`B1`**, the cheapest tier that supports Always On, and enable it. This
     removes cold starts entirely and is the only complete fix.
@@ -448,6 +500,14 @@ and confirm each returns matches without a CORS error in the browser console.
   If the deployed artifact is named anything else (e.g. `regex-tester-api-java-1.0.0.jar`), the
   container has nothing to start. Confirm `<finalName>app</finalName>` is still in `api-java/pom.xml`
   and that `deploy-api-java.yml` uploads `api-java/target/app.jar`.
+- **api-rust "Application Error"**: the Node stack has no idea how to run a Rust binary, so
+  everything depends on the startup command. Check it with
+  `az webapp config show --name regex-tester-api-rust --resource-group regex-tester --query appCommandLine`;
+  it must be `chmod +x /home/site/wwwroot/api-rust && /home/site/wwwroot/api-rust` (§3). A log line
+  `Permission denied` means the `chmod +x` part is missing; `not found` means the package did not
+  contain the binary at the root of `wwwroot` — `deploy-api-rust.yml` must upload the `deploy`
+  folder containing only `api-rust`. If the log shows Oryx trying to build a Node app, set
+  `SCM_DO_BUILD_DURING_DEPLOYMENT=false`.
 - **Telemetry silently absent**: an empty or absent `COSMOS_ENDPOINT` / `Cosmos__Endpoint` disables
   telemetry with no error anywhere (by design, so a Cosmos outage or missing config never breaks the
   API). If telemetry documents aren't appearing, check in this order:

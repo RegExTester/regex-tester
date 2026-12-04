@@ -4,7 +4,7 @@ info:
   version: "1.0.0"
   description: |
     Canonical, engine-agnostic contract for every RegEx Tester backend (.NET, Node.js, Python,
-    and future engines such as Rust). This document is the single source of truth: every backend
+    Java, Rust, and any future engine). This document is the single source of truth: every backend
     MUST implement these paths and schemas exactly, and MUST serve this document (or an identical
     copy) at `/openapi/v1.json`.
 
@@ -22,7 +22,7 @@ externalDocs:
   url: ../design/api-contract.md
 servers:
   - url: "{baseUrl}"
-    description: Base URL of a specific engine deployment. Every backend serves these paths at its own base URL (e.g. `http://localhost:5000` for api-dotnet, `http://localhost:5100` for api-nodejs, `http://localhost:5200` for api-python).
+    description: Base URL of a specific engine deployment. Every backend serves these paths at its own base URL (e.g. `http://localhost:5000` for api-dotnet, `http://localhost:5100` for api-nodejs, `http://localhost:5200` for api-python, `http://localhost:5300` for api-java, `http://localhost:5400` for api-rust).
     variables:
       baseUrl:
         default: http://localhost:5000

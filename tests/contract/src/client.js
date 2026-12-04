@@ -18,7 +18,7 @@ if (!BASE_URL || !isAbsoluteUrl(BASE_URL)) {
     'BASE_URL environment variable is required and was not set to a valid absolute URL.\n' +
       'Point it at a running backend before running the suite, e.g. (PowerShell):\n' +
       "  $env:BASE_URL = 'http://localhost:5100'; npm test\n" +
-      'or use one of the provided scripts: npm run test:dotnet | test:nodejs | test:python'
+      'or use one of the provided scripts: npm run test:dotnet | test:nodejs | test:python | test:java | test:rust'
   );
 }
 
